@@ -373,9 +373,33 @@ def _fab_mtime() -> float:
     return cfg.FABRIC_PARQUET.stat().st_mtime if cfg.FABRIC_PARQUET.exists() else 0.0
 
 
+# the columns the fabric views read from a demand line; Amazon lines are cut to these before marketplace lines are stacked under them
+FAB_COLS = ["date", "month", "week", "asin", "sku", "main_sku", "quantity", "revenue", "order_id", "category", "state", "region", "district", "sourcing"]
+
+
+def fabric_demand(amz: pd.DataFrame, mp: pd.DataFrame, mkts) -> pd.DataFrame:
+    """Demand lines for the fabric views: Amazon lines and the other marketplaces' lines, each tagged with its marketplace,
+    for the marketplaces in `mkts`. Every other page keeps reading the Amazon frame alone."""
+    parts = []
+    if MP.AMAZON in mkts:
+        parts.append(amz[FAB_COLS].assign(marketplace=MP.AMAZON))
+    if len(mp):
+        parts.append(mp.loc[mp["marketplace"].isin(mkts), FAB_COLS + ["marketplace"]])
+    return pd.concat(parts, ignore_index=True) if parts else amz[FAB_COLS].iloc[0:0].assign(marketplace="")
+
+
 @st.cache_data(show_spinner="Forecasting fabric requirement …")
-def fabric_requirement(mtime: float, fab_mtime: float, filt: tuple, horizon: int) -> pd.DataFrame:
-    return FB.requirement(D, fabric_map(mtime, fab_mtime), horizon)
+def fabric_requirement(mtime: float, fab_mtime: float, filt: tuple, horizon: int, mkts: tuple = (MP.AMAZON,)) -> pd.DataFrame:
+    """Metres per fabric code for the next `horizon` weeks on the marketplaces in `mkts`, each forecast on its own history.
+    `filt` is the sidebar filter tuple (period, category, region, state, district, sourcing); it applies to every marketplace."""
+    lo, hi, cats, regions, states, dists, srcs = filt
+    m = MP_D
+    if len(m):
+        m = m[m["date"].between(pd.Timestamp(lo), pd.Timestamp(hi))]
+        for col, vals in (("category", cats), ("region", regions), ("state", states), ("district", dists), ("sourcing", srcs)):
+            if vals:
+                m = m[m[col].isin(vals)]
+    return FB.requirement(fabric_demand(D, m, mkts), fabric_map(mtime, fab_mtime), horizon)
 
 
 @st.cache_data(show_spinner="Ranking …")
@@ -582,7 +606,7 @@ if PHONE:
 
     if cfg.FABRIC_PARQUET.exists():
         try:
-            req = fabric_requirement(_mtime(), _fab_mtime(), FILT, 12)
+            req = fabric_requirement(_mtime(), _fab_mtime(), FILT, 12, tuple(MKTS))
         except ValueError:                                   # too little history in this slice to forecast
             req = pd.DataFrame()
         with st.expander("Fabric needed, next 12 weeks"):
@@ -696,21 +720,6 @@ MP_M = MP_D if bool(_m3.all()) else MP_D[_m3]
 FILT_NF = (tuple(f_cats), tuple(f_regions), tuple(f_states), tuple(f_districts), tuple(f_sourcing))
 MONTHS = sorted(D_M["month"].unique())
 ALL_MONTHS = "All months"
-# the columns the fabric views read from a demand line; Amazon lines are cut to these before marketplace lines are stacked under them
-FAB_COLS = ["date", "month", "week", "asin", "sku", "main_sku", "quantity", "revenue", "order_id", "category", "state", "region", "district", "sourcing"]
-
-
-def fabric_demand(amz: pd.DataFrame, mp: pd.DataFrame, mkts) -> pd.DataFrame:
-    """Demand lines for the fabric views: Amazon lines and the other marketplaces' lines, each tagged with its marketplace,
-    for the marketplaces in `mkts`. Every other page keeps reading the Amazon frame alone."""
-    parts = []
-    if MP.AMAZON in mkts:
-        parts.append(amz[FAB_COLS].assign(marketplace=MP.AMAZON))
-    if len(mp):
-        parts.append(mp.loc[mp["marketplace"].isin(mkts), FAB_COLS + ["marketplace"]])
-    return pd.concat(parts, ignore_index=True) if parts else amz[FAB_COLS].iloc[0:0].assign(marketplace="")
-
-
 def month_name(m: str) -> str:
     return ALL_MONTHS if m == ALL_MONTHS else pd.Period(m).strftime("%B %Y")
 
@@ -1689,7 +1698,7 @@ elif page == "Fabric consumption":
                "Outsourced products (see *Outsourced stock*) are bought in finished and consume no in-house fabric."
                + (" Lines from Flipkart, Myntra, the website, Ajio and Blinkit are tied to the Amazon listing of the same product through the Master SKU "
                   "sheet, so a product consumes the same metres whichever marketplace sold it." if len(MKTS) > 1 else ""))
-    key_points(INS.fabric(dm, fabric_requirement(_mtime(), _fab_mtime(), FILT, 12), cov))
+    key_points(INS.fabric(dm, fabric_requirement(_mtime(), _fab_mtime(), FILT, 12, MK), cov))
 
     FAB_TABS = ["By fabric code"] + (["By marketplace"] if len(MKTS) > 1 else []) + ["By type & family", "Over time", "Requirement (next 12 weeks)",
                                                                                      "Long range (ML)", "By place", "Coverage & sheet", "SKUs without fabric data", "By month"]
@@ -1778,8 +1787,8 @@ elif page == "Fabric consumption":
                 _it = _it.merge(_u, left_on="asin", right_index=True, how="inner").sort_values("units", ascending=False)
                 _it["metres"] = _it["metres"].round(0)
                 _done = _it[_it["metres_per_unit"].notna()]
-                with st.expander(f"Items known by item id only (Blinkit) · {len(_it)} items, {_it['units'].sum():,} units · {_done['metres'].sum():,.0f} m from "
-                                 f"{len(_done)} items with a size rule, {len(_it) - len(_done)} items still without a size", expanded=True):
+                with st.expander(f"Items sold without a SKU on the report · {len(_it)} items, {_it['units'].sum():,} units · {_done['metres'].sum():,.0f} m from "
+                                 f"{len(_done)} items with a size rule, {len(_it) - len(_done)} items still without metres", expanded=False):
                     table(_it[["marketplace", "item_id", "upc", "product_name", "category", "fabric_product", "size", "pieces", "metres_per_unit", "units", "metres", "status", "basis", "base_sku"]],
                           hide_index=True, height=min(560, 36 * (len(_it) + 1) + 4), column_config={
                               "item_id": st.column_config.TextColumn("Item id"), "upc": st.column_config.TextColumn("UPC"),
@@ -1788,14 +1797,12 @@ elif page == "Fabric consumption":
                               "units": st.column_config.NumberColumn("Units", format="localized"), "metres": st.column_config.NumberColumn("Metres", format="localized"),
                               "basis": st.column_config.TextColumn("Basis", width="large"), "base_sku": st.column_config.TextColumn("Base SKU (optional)")})
                     st.download_button("Download the item table (CSV)", _it.drop(columns=["asin"]).to_csv(index=False).encode(), "marketplace_items.csv", "text/csv", key="fab_mkt_dl_nosku")
-                    st.markdown("Blinkit identifies products by **item id and UPC**, never by SKU, so these items are read through the item table "
-                                f"`{cfg.MARKETPLACE_ITEMS_CSV.relative_to(cfg.ROOT).as_posix()}` instead of the Master SKU sheet. The tool fills the table from the item "
-                                "name: curtains get their length from the trade words *Door* = 7 ft, *Window* = 5 ft, *Long Door* = 9 ft (HomeMonde's own D / W / LD codes) "
-                                "and 2 pieces (Blinkit's price per item is the pack-of-2 price seen on Amazon, not the single-piece price); bedsheets and table covers are one "
-                                "piece. Metres = the fabric sheet's metres per piece for that product and size × pieces, shown as **item: size rule** with the fabric code unknown. "
-                                "Items whose name gives no size (pillow, cushion and bolster covers, fitted bedsheets) show *needs size / pieces*: write the size the sheet "
-                                "uses (e.g. `16 x 16 Inch`, `78 x 72 Inch`) and the pieces in the CSV, or a `base_sku` to tie the item to that SKU's exact fabric code and "
-                                "metres, then run `python -m demand.ingest`. Any pre-filled cell can be corrected the same way.")
+                    st.markdown("These lines name the item but carry no SKU the Master or fabric sheet knows, so they are read through the item table "
+                                f"`{cfg.MARKETPLACE_ITEMS_CSV.relative_to(cfg.ROOT).as_posix()}` instead. The tool pre-fills a size and pieces only where the item name "
+                                "states them unambiguously; a name that gives two lengths (e.g. *7 Ft* and a code ending *4.5FT*) is left blank. Metres = the fabric sheet's "
+                                "metres per piece for that product and size × pieces, shown as **item: size rule** with the fabric code unknown. *Size not on the fabric "
+                                "sheet* means the sheet has no rule for that size. To fix any row, write the size the sheet uses (e.g. `7 Feet`, `78 x 72 Inch`) and the "
+                                "pieces, or better a `base_sku`, which ties the item to that SKU's exact fabric code and metres; then run `python -m demand.ingest`.")
             _kc = known[~known["fabric_code"].isin([FB.UNKNOWN, "(none)"])]
             st.subheader("Top 20 fabric codes by marketplace, metres")
             pc = _kc.pivot_table(index="fabric_code", columns="marketplace", values="metres", aggfunc="sum", fill_value=0)
@@ -1820,8 +1827,9 @@ elif page == "Fabric consumption":
             pm.insert(0, "total_metres", pm.sum(axis=1))
             table(pm.reset_index(), hide_index=True, height=min(520, 36 * (len(pm) + 1) + 4),
                   column_config={c_: st.column_config.NumberColumn(c_, format="localized") for c_ in pm.columns})
-            st.caption("The marketplace reports start in October 2026; Amazon.in runs from the start of the order store. Months before a marketplace's "
-                       "first report show 0 for it, not no sales.")
+            _span = dm.groupby("marketplace")["date"].agg(["min", "max"])
+            st.caption("Reports cover: " + "; ".join(f"{m_} {_span.at[m_, 'min']:%b %Y} – {_span.at[m_, 'max']:%b %Y}" for m_ in MK if m_ in _span.index)
+                       + ". A month before a marketplace's first report shows 0 for it, which means no report, not no sales.")
             st.subheader("Every fabric code by marketplace")
             pall = _kc.pivot_table(index="fabric_code", columns="marketplace", values="metres", aggfunc="sum", fill_value=0).round(0)
             pall = pall.reindex(columns=[m for m in MK if m in pall.columns])
@@ -1842,6 +1850,8 @@ elif page == "Fabric consumption":
                     "marketplace": st.column_config.TextColumn("Marketplace", pinned=True), "lines": st.column_config.NumberColumn("Lines", format="localized"),
                     "units": st.column_config.NumberColumn("Units", format="localized"), "products": st.column_config.NumberColumn("Products"),
                     "units_master_sheet": st.column_config.NumberColumn("Units: SKU in Master sheet", format="localized"),
+                    "units_item_id": st.column_config.NumberColumn("Units: SKU via item id", format="localized",
+                                                                   help="Blinkit Sales Summary lines: the SKU Blinkit's own order data gives the same item id"),
                     "units_not_in_master": st.column_config.NumberColumn("Units: SKU not in Master", format="localized"),
                     "units_no_sku": st.column_config.NumberColumn("Units: no SKU on report", format="localized"),
                     "units_amazon_listing": st.column_config.NumberColumn("Units tied to an Amazon listing", format="localized"),
@@ -1926,9 +1936,10 @@ elif page == "Fabric consumption":
                        "(period, category, place, sourcing) change the metres; the filters above choose which codes are listed.")
     with T["Requirement (next 12 weeks)"]:
         horizon = st.slider("Weeks ahead", 4, 16, 12, key="fab_h")
-        req = fabric_requirement(_mtime(), _fab_mtime(), FILT, horizon)
+        req = fabric_requirement(_mtime(), _fab_mtime(), FILT, horizon, MK)
+        _skip = req.attrs.get("not_forecast", [])
         if req.empty:
-            st.info("Need at least 16 complete weeks of history to forecast.")
+            st.info("Need at least 16 complete weeks of history to forecast" + (f" (too little for: {', '.join(_skip)})." if _skip else "."))
         else:
             coded = req[req.index != FB.UNKNOWN]
             c = st.columns(3)
@@ -1940,12 +1951,15 @@ elif page == "Fabric consumption":
             table(req.reset_index().rename(columns={"key": "fabric_code"}), hide_index=True, height=480,
                   column_config={"baseline_m": st.column_config.NumberColumn("baseline m", format="localized"),
                                  "festive_m": st.column_config.NumberColumn("festive m", format="localized"),
-                                 f"last_{horizon}w_actual_m": st.column_config.NumberColumn(f"last {horizon} wk actual m", format="localized")})
+                                 f"last_{horizon}w_actual_m": st.column_config.NumberColumn(f"last {horizon} wk actual m", format="localized")}
+                  | {c_: st.column_config.NumberColumn(c_.replace("festive_m_", "festive m, "), format="localized") for c_ in req.columns if c_.startswith("festive_m_")})
             st.download_button("Download requirement (CSV)", req.to_csv().encode(), "fabric_requirement.csv", "text/csv")
             st.caption(f"Product-level weekly forecast (baseline and the Diwali-aligned festive scenario) x metres per unit. With {cfg.PRODUCTION_WEEKS} weeks "
                        "of production, fabric for the festive weeks must already be in hand; treat the festive column as the upside case."
-                       + (" The forecast rests on the Amazon.in history; the other marketplaces have one month of reports, too little to forecast, "
-                          "so their share comes on top of these figures." if len(MKTS) > 1 else ""))
+                       + (" Each marketplace is forecast on its own history and the metres are added up (a *festive m* column per marketplace); "
+                          "pooled, a marketplace whose reports start later would read as sudden growth." if len(req.attrs.get("marketplaces", [])) > 1 else "")
+                       + (f" Not forecast, too little history (under 16 complete weeks): {', '.join(_skip)}; their demand comes on top of these figures."
+                          if _skip else ""))
     with T["Long range (ML)"]:
         st.subheader("Metres per month by fabric code, next 12 months (ML prediction)")
         pred = ml_predict(_mtime(), "2027-12-31", "revert", 0.0)
@@ -2052,7 +2066,7 @@ elif page == "Fabric consumption":
         st.caption("Pick a month to see exactly what was consumed in it; *All months* lists every month side by side. "
                    "The **Monthly reports** page has the same month picker for every other dataset and one Excel workbook per month.")
         fabric_month_block(_fm, key="fab", mkts=MK)
-    ai_brief({"12-week fabric requirement": fabric_requirement(_mtime(), _fab_mtime(), FILT, 12).head(25), "top fabric codes": FB.by_fabric(dm).head(20),
+    ai_brief({"12-week fabric requirement": fabric_requirement(_mtime(), _fab_mtime(), FILT, 12, MK).head(25), "top fabric codes": FB.by_fabric(dm).head(20),
               "metres by fabric type": FB.by_fabric(dm, "fabric_type"), "coverage": cov}
              | ({"metres by marketplace": known.groupby("marketplace")["metres"].sum().round(0).to_frame()} if len(MK) > 1 else {}),
              "Explain the fabric consumption picture: which fabrics matter most, what is rising or falling, what to buy for the next 12 weeks, "
@@ -2359,9 +2373,12 @@ elif page == "Data":
     _mi = MP.info()
     _rep = {k: v for k, v in _mi.get("reports", {}).items() if "marketplace" in v}
     if _rep:
-        _line = f"**Marketplace reports:** {len(_rep)} loaded, read into the fabric views next to Amazon.in (the sales pages stay Amazon.in)"
-        for _k, _v in sorted(_rep.items(), key=lambda kv: -kv[1]["units"]):
-            _line += f"  \n· {_v['marketplace']}: {_v['units']:,} demand units, {pd.Timestamp(_v['from']):%d %b} – {pd.Timestamp(_v['to']):%d %b %Y} (`{_k}`)"
+        _line = f"**Marketplace reports:** {len(_rep)} files loaded, read into the fabric views next to Amazon.in (the sales pages stay Amazon.in)"
+        _byk = pd.DataFrame([dict(v, file=k) for k, v in _rep.items()])
+        for _m, _g in sorted(_byk.groupby("marketplace"), key=lambda kv: -kv[1]["units"].sum()):
+            _fmts = ", ".join(sorted(set(_g.get("format", pd.Series(dtype=str)).dropna()) - {""}))
+            _line += (f"  \n· {_m}: {_g['units'].sum():,} demand units, {pd.Timestamp(_g['from'].min()):%d %b %Y} – {pd.Timestamp(_g['to'].max()):%d %b %Y}, "
+                      f"{len(_g)} file{'s' if len(_g) > 1 else ''}" + (f" ({_fmts})" if _fmts else ""))
         for _k, _v in _mi.get("reports", {}).items():
             if "skipped" in _v:
                 _line += f"  \n· `{_k}` skipped: {_v['skipped']}"
@@ -2372,10 +2389,15 @@ elif page == "Data":
                          if _m.get("conflicts") else ""))
         if _mi.get("items_without_sku"):
             _n, _f = _mi["items_without_sku"]
-            _line += (f"  \n· Blinkit works by item id and UPC, not SKU: {_n} items (Blinkit, plus a few website lines) are read through "
-                      f"`{cfg.MARKETPLACE_ITEMS_CSV.relative_to(cfg.ROOT).as_posix()}`: {_mi.get('items_by_rule', 0)} get metres by the size rule from the size and pieces "
-                      f"the tool read off the item name, {_f} are tied to a base SKU, the rest need a size (see the Fabric page, *By marketplace* tab)")
+            _line += (f"  \n· {_n} items are named on a report without a SKU (website lines; Blinkit too if its export lacks the Skus column) and are read "
+                      f"through `{cfg.MARKETPLACE_ITEMS_CSV.relative_to(cfg.ROOT).as_posix()}`: {_mi.get('items_by_rule', 0)} get metres by the size rule, {_f} are tied "
+                      "to a base SKU, the rest need a size or a base SKU (see the Fabric page, *By marketplace* tab)")
         st.markdown(_line)
+        with st.expander("Marketplace report files"):
+            _files = _byk[["marketplace", "file", "format", "from", "to", "rows", "units"]].sort_values(["marketplace", "from"]) if "format" in _byk.columns else _byk
+            table(_files, hide_index=True, height=min(520, 36 * (len(_files) + 1) + 4))
+            st.caption("One marketplace's files must not cover the same orders twice; the date ranges show it. Buyer names, phones, e-mails and "
+                       "street addresses are removed from the copies the tool keeps.")
         if len(MP_ALL):
             with st.expander("How the marketplace SKUs were matched to products"):
                 table(MP.mapping_summary(MP_ALL, fabric_map(_mtime(), _fab_mtime())).reset_index(), hide_index=True)
@@ -2432,16 +2454,15 @@ elif page == "Data":
             if _kind == MP.AMAZON:
                 ingest(log=st.write)
                 update_weather(log=st.write)
-            else:
+            elif _kind == "Master":
                 _dest = _dest.replace(cfg.MARKETPLACE_DIR / up.name)
-                if _kind == "Website":
-                    # buyer names, phones and e-mail addresses are not kept in the copy the tool stores
-                    _w = pd.read_csv(_dest, dtype=str, keep_default_na=False) if _dest.suffix.lower() == ".csv" else pd.read_excel(_dest, dtype=str)
-                    _w.drop(columns=[c for c in _w.columns if str(c).strip().upper() in {x.upper() for x in MP.PII_COLS} or str(c).lower().startswith("payer_")]
-                            ).to_csv(_dest.with_suffix(".csv"), index=False)
-                    if _dest.suffix.lower() != ".csv":
-                        _dest.unlink()
-                st.write(f"{_kind} report filed under {cfg.MARKETPLACE_DIR.relative_to(cfg.ROOT).as_posix()}")
+                st.write(f"Master SKU sheet filed under {cfg.MARKETPLACE_DIR.relative_to(cfg.ROOT).as_posix()}")
+            else:
+                # the copy the tool keeps is the report sheet only, without buyer names, phones, e-mails or street addresses
+                _kept = MP.sanitise(_dest, cfg.MARKETPLACE_DIR, _dest.stem)
+                _dest.unlink()
+                st.write(f"{_kind} report filed as {_kept.relative_to(cfg.ROOT).as_posix()}")
+            if _kind != MP.AMAZON:
                 MP.update_marketplaces(log=st.write)
         st.cache_data.clear()
         st.cache_resource.clear()

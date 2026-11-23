@@ -18,7 +18,8 @@ services:
     plan: 2c-4g
     branch: main
     autoDeployTrigger: commit            # every push to main redeploys, as on Community Cloud
-    buildCommand: pip install -r requirements.txt
+    # the analyst database is not in git (over GitHub's 100 MB limit): build it at deploy so the first AI question is not slowed
+    buildCommand: pip install -r requirements.txt && python -c "from demand import ai; ai.ensure_database()"
     # Render hands the service its port in $PORT and expects it to listen on every interface.
     startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
     healthCheckPath: /_stcore/health     # Streamlit's own health endpoint; answers "ok" as soon as the server is up

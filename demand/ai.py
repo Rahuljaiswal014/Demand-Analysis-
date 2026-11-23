@@ -100,7 +100,9 @@ fabric_sheet — HomeMonde's manufacturing sheet as loaded (one row per SKU: sku
   'old list' rows come from the older fabric SKU list and carry only sku, fabric_code, fabric_name, type, family and colour).
 
 marketplace_sales — order lines from the OTHER marketplaces (marketplace: 'Flipkart' / 'Myntra' / 'Website' / 'Ajio' / 'Blinkit'; Amazon.in is
-  the `sales` table), from October 2026 on, one row per order line (Flipkart: per SKU x day x location). Columns: date, month, order_id,
+  the `sales` table). Coverage differs by marketplace: Myntra from Oct 2025, the website from Jan 2026, Flipkart from Apr 2026,
+  Blinkit from Mar 2026, Ajio Oct 2026 only (check MIN(date) per marketplace before comparing months). One row per order line (Flipkart Oct 2026: per SKU x
+  day x location; Flipkart Apr-Sep: per order item). Columns: date, month, order_id,
   seller_sku (as the marketplace knows it), base_sku (HomeMonde's base SKU from the Master SKU sheet), sku_match ('master sheet' /
   'not in master' / 'reference file' / 'no SKU on report'), asin (the product key: the Amazon listing of the same product, or
   'MP:<base SKU>' for products never sold on Amazon), key_source, quantity (demand units = ordered minus cancelled; returns stay in),
@@ -114,8 +116,9 @@ marketplace_sales — order lines from the OTHER marketplaces (marketplace: 'Fli
 sku_master — the Master SKU sheet: alias (a seller SKU on some marketplace), base_sku, channel ('Amazon' / 'Flipkart' / 'Myntra' /
   'Shopify' = website / 'base' / 'old base').
 
-fabric_requirement — next 12 weeks in metres per fabric_code: baseline_m, festive_m (festive scenario), last_12w_actual_m,
-  products. Built from the product-level weekly forecast x metres_per_unit.
+fabric_requirement — next 12 weeks in metres per fabric_code across every marketplace: baseline_m, festive_m (festive scenario),
+  festive_m_<marketplace> (each marketplace's share), last_12w_actual_m, products. Each marketplace's product-level weekly forecast on its
+  own history x metres_per_unit, added up; marketplaces with under 16 weeks of reports (Ajio) are not in it.
 
 product_sourcing — one row per ASIN: asin, main_sku, category, prefix (SKU range), sourcing ('In-house' = HomeMonde manufactures
   it, 'Outsourced' = bought in as finished goods from outside makers, 'Both sheets (check)', 'Unclassified'),
@@ -276,7 +279,6 @@ def build_database(path: str = ":memory:") -> duckdb.DuckDBPyConnection:
         outsource_stock = SRC.stock_cover(sales, outsource_sheet, products, lifecycle).astype({"status": str})
     else:
         outsource_stock = pd.DataFrame({"sku": []})
-    fabric_requirement = FB.requirement(sales, product_fabric).reset_index().rename(columns={"key": "fabric_code"}) if not fabric_sheet.empty else pd.DataFrame({"fabric_code": []})
     from . import marketplace as MP
     mp = MP.resolve(MP.load(), products, MP.load_master())
     extra = MP.extra_products(mp)
@@ -291,6 +293,14 @@ def build_database(path: str = ":memory:") -> duckdb.DuckDBPyConnection:
         marketplace_sales["metres"] = marketplace_sales["quantity"] * marketplace_sales["metres_per_unit"]
         marketplace_sales["category"] = marketplace_sales["asin"].map(pd.concat([products, extra]).set_index("asin")["category"]) if len(extra) else \
             marketplace_sales["asin"].map(products.set_index("asin")["category"])
+    # the requirement covers every marketplace, each forecast on its own history (as on the dashboard's Fabric page)
+    if fabric_sheet.empty:
+        fabric_requirement = pd.DataFrame({"fabric_code": []})
+    else:
+        req_d = sales[["date", "asin", "quantity"]].assign(marketplace="Amazon")
+        if len(mp):
+            req_d = pd.concat([req_d, mp.loc[mp["is_demand"], ["date", "asin", "quantity", "marketplace"]]], ignore_index=True)
+        fabric_requirement = FB.requirement(req_d, product_fabric).reset_index().rename(columns={"key": "fabric_code"})
 
     con = duckdb.connect(path)
     drop = ["is_demand", "is_cancelled", "is_amazon", "order_status", "sales_channel", "source_file", "last_updated",

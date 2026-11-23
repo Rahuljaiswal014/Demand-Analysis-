@@ -76,8 +76,8 @@ Render's instance pricing is on [render.com/pricing](https://render.com/pricing)
 `plan:` in `render.yaml` and push, or change it under the service's **Settings**; if the log shows the service being
 killed and restarted, that is the memory limit.
 
-**Refresh the data.** Same routine as below for Community Cloud: ingest locally, rebuild the analyst database, commit
-`data/store` and `data/raw`, push. Render's disk is wiped on every deploy and restart, so an upload on the hosted
+**Refresh the data.** Same routine as below for Community Cloud: ingest locally, commit `data/store` and `data/raw`, push;
+the build step rebuilds the analyst database for the new data. Render's disk is wiped on every deploy and restart, so an upload on the hosted
 **Data** page lasts only until then; the push is what makes it permanent.
 
 **Reading the logs.** The service's **Logs** tab shows Streamlit's output live. "Out of memory" or an unexpected restart
@@ -87,7 +87,8 @@ install, and the line above the failure names it.
 ## Deploy it on Streamlit Community Cloud
 
 The repository deploys as it stands, with the same dataset the local dashboard reads: the cleaned store in
-`data/store/` (parquet files and the analyst database) and the source workbooks in `data/raw/` are committed.
+`data/store/` (parquet files) and the source workbooks in `data/raw/` are committed. The analyst database
+(`data/store/analyst.duckdb`) is not: it is over GitHub's 100 MB file limit and is rebuilt from the parquet files.
 Working copies of the workbooks in the project root are not (see `.gitignore`), so nothing is stored twice.
 
 **Deploy once.** In the [Community Cloud workspace](https://share.streamlit.io) → **Create app** → **Yup, I have an app**:
@@ -116,17 +117,16 @@ and any viewer can wake it.
 
 ```bash
 python -m demand.ingest            # new All Orders report in data/raw/, updated fabric or outsource sheet
-python -m demand.sql "SELECT 1"    # rebuilds data/store/analyst.duckdb for the new data (about 40 s)
+python -m demand.sql "SELECT 1"    # rebuilds the local data/store/analyst.duckdb for the new data (not committed)
 git add data/store data/raw
 git commit -m "Data to <month>"
 git push                           # Community Cloud redeploys from main within a minute or two
 ```
 
 An upload on the hosted **Data** page works, but lasts only until the app next restarts; the push is what makes it permanent.
-The analyst database carries a signature of the parquet files it was built from, so a fresh checkout does not rebuild it;
-if the signature no longer matches (data pushed without the rebuild step) the app rebuilds it on the first AI analyst use,
-which takes about a minute. GitHub refuses single files over 100 MB and the database is ~80 MB today: if it grows past that,
-add it to `.gitignore` and let the hosted app build it on first use instead.
+The analyst database is not in git (it passed GitHub's 100 MB file limit in November 2026). It carries a signature of the parquet
+files it was built from and is rebuilt whenever it is missing or out of date: on Render at build, on Community Cloud on the
+first AI analyst question after a deploy, which then takes about a minute longer.
 
 **Resources.** Community Cloud gives an app 2.7 GB of memory. The base tables are held once per server
 (`st.cache_resource` in `app.py`; every page reads them without copying) and each run starts by releasing the previous run's
@@ -177,15 +177,29 @@ missing from the sheet (download it, add them to the sheet, re-ingest). The anal
 **Fabric consumption by marketplace** (`demand/marketplace.py`). The sales pages of the tool read Amazon.in alone; the fabric views
 also take in the other marketplaces. Put each marketplace's monthly sales export and the **Master SKU Sheet** workbook in
 `data/raw/marketplaces/` and run `python -m demand.ingest` (or upload them on the **Data** page, which files them there). The tool
-recognises an export by its columns, whatever the file is called: Flipkart's `earn_more_report` (SKU ID, Gross Units, Cancellation
-Units ...), Myntra's order CSV (seller sku code, order release id ...), the website's order export (SKU, Website Order ID ...), Ajio's
-DropShipOrderReports (Seller SKU, Cust Order No ...) and Blinkit's Sales Summary (Item Id, UPC ...). An Amazon All Orders report
-dropped there is pointed to `data/raw/`. Rules, the same for every marketplace:
+recognises an export by its columns, whatever the file is called:
+
+| Marketplace | Formats read | Loaded now |
+|---|---|---|
+| Flipkart | GST **Sales Report** (monthly tax report: one row per sale / cancellation / return event, with delivery state and PIN); `earn_more_report` (SKU x day x location) | Apr–Sep 2026 (GST report), Oct 2026 (earn more) |
+| Myntra | Seller Orders Report CSV (one line per unit) | Oct 2025 – Oct 2026, one file per month |
+| Website | Shopify **orders export** (one row per line item); the order system's Website Sales Report | Jan–Sep 2026 (Shopify), Oct 2026 (order report) |
+| Ajio | DropShipOrderReports | Oct 2026 |
+| Blinkit | Sales Summary (no SKU) / Order data (with a `Skus` column) | Mar–Sep 2026 (Sales Summary), Oct 2026 (Order data) |
+
+One marketplace's files must not cover the same orders twice; the Data page lists every file with its date range. A line repeated
+inside one export (Myntra's August report has one) counts once. An Amazon All Orders report dropped there is pointed to
+`data/raw/`. Rules, the same for every marketplace:
 
 - **Demand units** = units ordered minus units cancelled; returned units stay in (the goods were made and shipped), as on Amazon.
-  Flipkart's export is aggregated per SKU x day x location, so its lines carry gross, cancelled and returned units; Myntra has one
-  line per unit (`F` = cancelled, `RTO` = shipped and returned); the website's "Discount for product" lines are order-level discounts,
-  not items, and are dropped, and its `PRICE` is per unit; Ajio is Order Qty minus Cancelled Qty.
+  Flipkart's earn-more export is aggregated per SKU x day x location, so its lines carry gross, cancelled and returned units; its
+  GST report is netted per order item (Sale events minus Cancellation events; returns = Return minus Return Cancellation) and dated
+  by the order date; a return of a sale invoiced before the report's first month stays as a return-only line with 0 units. Myntra
+  has one line per unit (`F` = cancelled, `RTO` = shipped and returned). Website: in the Shopify export an order is cancelled when
+  *Cancelled at* is set and returned on a courier RTO tag, a refund or a restocked line; order-level fields sit on the order's first
+  row and are carried to its other rows; the line *test for store credits* is not a product and is dropped; line price is per unit.
+  In the order system's report, "Discount for product" lines are order-level discounts and are dropped, and `PRICE` is per unit.
+  Ajio is Order Qty minus Cancelled Qty.
 - **Seller SKU → base SKU** through the Master sheet (its Amazon / Flipkart / Myntra / Shopify tabs, the Base tab and the
   old → new base SKU list on Ready Inventory). A seller SKU the sheet does not know is used as it is (`not in master`; the Data page
   lists them). Where the sheet gives one alias two bases the first tab's wins, and the Data page says how many.
@@ -196,22 +210,30 @@ dropped there is pointed to `data/raw/`. Rules, the same for every marketplace:
   through the same fabric rules (sheet by SKU, old list, size rule, outsourced, not in sheet).
 - **Blinkit** knows HomeMonde's products by its own item id and UPC. Its **Order data** export (`October BLinkit Order data 2.xlsx`
   style, with a `Skus` column) carries the HomeMonde SKU per item, and those lines go the normal SKU route like any other
-  marketplace. Its plain **Sales Summary** export has no SKU column and only names the item ("Homemonde Blackout Door Curtain
+  marketplace. Blinkit's Item Id is its stable product key, so a **Sales Summary** line (no SKU column) takes the SKU that the
+  Order data gives the same Item Id (`item id -> SKU (marketplace order data)`; checked: one SKU per Item Id, same UPC in both
+  files). Only an Item Id no Order data has seen falls back to the item table. Without any Order data, a Sales Summary export only names the item ("Homemonde Blackout Door Curtain
   (Polyester, Beige)") with no size or pack; such lines are keyed by item id and read through an item table,
   `data/reference/marketplace_items.csv` (one row per item: id, UPC, name, category, sheet product, size, pieces, basis, optional
   base SKU), which the tool keeps up to date and pre-fills from the name where the name supports it; metres then follow the fabric
   sheet's size rule and are flagged `item: size rule` (fabric code unknown). Prefer the Order data export: October's real SKUs showed
-  that item names alone can mislead (two "Door" curtains are 9 ft, a "Window" one 6 ft). The same table catches the few website
-  lines without a SKU.
-- **Privacy**: the website export carries buyer names, phones and e-mails. The reader never loads those columns and the copy kept in
-  `data/raw/marketplaces/` is written without them; the drop folder `sales reports*/` is ignored by git.
+  that item names alone can mislead (two "Door" curtains are 9 ft, a "Window" one 6 ft). The same table catches the website lines
+  without a SKU the Master or fabric sheet knows (28 items, about 250 units); a name that states two lengths (*7 Ft* and a code
+  ending *4.5FT*) is left without a size, and *size not on the fabric sheet* marks a size the sheet has no rule for.
+- **Privacy**: the website exports and Flipkart's GST report carry buyer names, phones, e-mails and street addresses. The copy kept
+  in `data/raw/marketplaces/` is written without them (`marketplace.sanitise`, also used by the Data page uploader): the Shopify export
+  keeps only order, line-item and delivery city / PIN / state columns. The drop folders as received (`sales reports*/`,
+  `Website Orders/`, `myntra order data/`) are ignored by git.
 
 On the **Fabric consumption** page a *Marketplaces* picker at the top chooses which marketplaces every figure covers (all by
 default), and the **By marketplace** tab gives metres, coverage and codes per marketplace, fabric code x marketplace, the type and
 category mix, the month x marketplace grid and how each marketplace's SKUs were matched. **Monthly reports** and the *By month* tab
 include the marketplaces in the fabric datasets (plus "Fabric by marketplace" and "Fabric by fabric code and marketplace"); the sales
-datasets stay Amazon.in. The 12-week requirement and the long-range view rest on the Amazon history: the other marketplaces have
-reports from October 2026 only, too little to forecast. The analyst can query `marketplace_sales` and `sku_master`.
+datasets stay Amazon.in. The 12-week **requirement** covers the marketplaces picked: each is forecast on its own history (pooled, a
+marketplace whose reports start later would read as sudden growth) and the metres are added up, with a festive column per
+marketplace; a marketplace with under 16 complete weeks of reports (Ajio for now) is named as not forecast. The
+long-range ML view rests on the Amazon history. The analyst can query `marketplace_sales`, `sku_master` and `fabric_requirement`
+(all marketplaces).
 
 **Sourcing and outsourced stock** (`demand/sourcing.py`, page "Outsourced stock"). Reads `Outsource*.xlsx` (project root or
 `data/raw`; columns Item sku, Ready stock, Virtual quantities) into `data/store/outsource.parquet`; every changed sheet is also
@@ -259,9 +281,11 @@ either upload it on the dashboard's **Data** page or drop it into `data/raw/` an
 Files already ingested are skipped. Re-downloading an old month is safe and useful: rows are keyed on
 order id + order item id + SKU and the most recently updated version wins, so late cancellations are picked up.
 
-For the other marketplaces, drop the month's Flipkart / Myntra / website / Ajio / Blinkit exports (and a new Master SKU sheet when
-it changed) into `data/raw/marketplaces/`, or upload them on the Data page; the same `python -m demand.ingest` reads them. A month
-re-exported replaces the earlier copy of the same lines.
+For the other marketplaces, upload the month's Flipkart / Myntra / website / Ajio / Blinkit exports (and a new Master SKU sheet
+when it changed) on the Data page, which files a copy without buyer details under `data/raw/marketplaces/`, or run
+`python -c "from demand import marketplace as MP; from pathlib import Path; MP.sanitise(Path('<file>'), Path('data/raw/marketplaces'))"`
+for each file and then `python -m demand.ingest`. A month re-exported in the same format replaces the earlier copy of the same
+lines; do not load the same month in two formats (for example Flipkart's GST report and its earn-more report for one month).
 
 ## How the data is cleaned (`demand/ingest.py`)
 

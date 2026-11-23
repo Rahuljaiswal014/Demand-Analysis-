@@ -409,10 +409,27 @@ def monthly(dm: pd.DataFrame, by: str = "fabric_code", top: int = 12) -> pd.Data
 
 def requirement(d: pd.DataFrame, pf: pd.DataFrame, horizon: int = 12) -> pd.DataFrame:
     """Metres of each fabric code needed for the next `horizon` weeks: the product-level weekly forecast (baseline and festive
-    scenario) x metres per unit, summed per fabric code. Products known only by the size rule are reported on one row of their own."""
-    fc = F.forecast(d, "asin", horizon)
-    if fc.empty:
-        return pd.DataFrame()
+    scenario) x metres per unit, summed per fabric code. Products known only by the size rule are reported on one row of their own.
+
+    When `d` carries a `marketplace` column, each marketplace is forecast on its own history and the metres are added up, with a
+    festive column per marketplace. Pooling them would read a marketplace whose reports start later as sudden growth. A
+    marketplace with too little history (under 16 complete weeks) is left out and named in `attrs["not_forecast"]`."""
+    if "marketplace" not in d.columns:
+        d = d.assign(marketplace="Amazon")
+    parts, skipped = [], []
+    for mk, part in d.groupby("marketplace", sort=False):
+        try:
+            f_ = F.forecast(part, "asin", horizon)
+        except ValueError:
+            skipped.append(mk)
+            continue
+        if not f_.empty:
+            parts.append(f_.assign(marketplace=mk))
+    if not parts:
+        out = pd.DataFrame()
+        out.attrs["not_forecast"] = skipped
+        return out
+    fc = pd.concat(parts, ignore_index=True)
     m = pf.set_index("asin")
     fc = fc.join(m[["fabric_code", "fabric_type", "fabric_family", "metres_per_unit", "fabric_source"]], on="group")
     fc = fc[fc["metres_per_unit"].notna()].copy()
@@ -420,9 +437,17 @@ def requirement(d: pd.DataFrame, pf: pd.DataFrame, horizon: int = 12) -> pd.Data
     fc["key"] = fc["fabric_code"].where(~fc["fabric_source"].isin(INFERRED), UNKNOWN)
     g = fc.groupby("key").agg(fabric_type=("fabric_type", "first"), fabric_family=("fabric_family", "first"), products=("group", "nunique"),
                               baseline_m=("baseline_m", "sum"), festive_m=("festive_m", "sum"))
-    recent = with_metres(d[d["date"] > d["date"].max() - pd.Timedelta(weeks=horizon)], pf)
+    mks = list(dict.fromkeys(fc["marketplace"]))
+    if len(mks) > 1:
+        per = fc.pivot_table(index="key", columns="marketplace", values="festive_m", aggfunc="sum").reindex(columns=mks)
+        for mk in mks:
+            g[f"festive_m_{mk}"] = per[mk]
+    forecast_d = d[d["marketplace"].isin(mks)]
+    recent = with_metres(forecast_d[forecast_d["date"] > forecast_d["date"].max() - pd.Timedelta(weeks=horizon)], pf)
     g[f"last_{horizon}w_actual_m"] = recent.groupby("fabric_key")["metres"].sum()
-    return g.round(0).sort_values("festive_m", ascending=False)
+    g = g.round(0).sort_values("festive_m", ascending=False)
+    g.attrs["not_forecast"], g.attrs["marketplaces"] = skipped, mks
+    return g
 
 
 def monthly_requirement(pred: pd.DataFrame, d: pd.DataFrame, pf: pd.DataFrame, months: int = 12) -> pd.DataFrame:

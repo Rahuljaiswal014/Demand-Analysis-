@@ -5,6 +5,12 @@ Source files go in data/raw/marketplaces/: each marketplace's own monthly sales 
 than its name, plus the "Master SKU Sheet" workbook that maps every marketplace's seller SKU to HomeMonde's base SKU.
 Amazon stays on its own pipeline (demand/ingest.py, the All Orders report); an Amazon report dropped here is pointed there.
 
+Formats read (each recognised by its columns): Flipkart's "earn more" report (aggregated per SKU x day x location) and its
+monthly GST "Sales Report" (one row per sale / cancellation / return event, with delivery state and PIN); Myntra's monthly
+seller orders report; the website's order report from the order system and Shopify's "orders export"; Ajio's drop-ship
+orders report; Blinkit's sales summary / order data. A marketplace may be covered by different formats in different months;
+the files of one marketplace must not cover the same orders twice (check the date ranges on the Data page).
+
 What each report contributes (one cleaned row per order line, or per SKU x day x location for Flipkart's aggregated export):
     quantity          demand units = units ordered minus units cancelled; returned units stay in, as on Amazon, because the
                       goods were made and shipped (`returned_units` carries them separately)
@@ -47,17 +53,26 @@ from .geo import STATE_TO_REGION, add_district, normalise_states
 
 AMAZON = "Amazon"
 MARKETPLACES = [AMAZON, "Flipkart", "Myntra", "Website", "Ajio", "Blinkit"]
-MATCH_ORDER = ["master sheet", "not in master", "reference file", "no SKU on report"]
+MATCH_ORDER = ["master sheet", "item id -> SKU (marketplace order data)", "not in master", "reference file", "no SKU on report"]
 # how a report is recognised: every one of these columns must be present (names as the marketplace exports them)
-SIGNATURES = {
-    "Flipkart": ["SKU ID", "Gross Units", "Cancellation Units", "Order Date"],
-    "Myntra": ["seller sku code", "order release id", "created on", "order status"],
-    "Ajio": ["Seller SKU", "Cust Order No", "Order Qty", "Cancelled Qty"],
-    "Blinkit": ["Item Id", "UPC", "Order Date", "Quantity", "Product Name"],
-    "Website": ["SKU", "Website Order ID", "QUANTITY", "ORDER STATUS", "PRODUCT NAME"],
+# format -> (marketplace, columns that must all be present). Checked in this order; the first match wins.
+FORMATS = {
+    "Flipkart GST sales report": ("Flipkart", ["Order Item ID", "Event Sub Type", "Item Quantity", "Buyer Invoice ID"]),
+    "Flipkart earn more report": ("Flipkart", ["SKU ID", "Gross Units", "Cancellation Units", "Order Date"]),
+    "Myntra seller orders": ("Myntra", ["seller sku code", "order release id", "created on", "order status"]),
+    "Ajio drop-ship orders": ("Ajio", ["Seller SKU", "Cust Order No", "Order Qty", "Cancelled Qty"]),
+    "Blinkit sales": ("Blinkit", ["Item Id", "UPC", "Order Date", "Quantity", "Product Name"]),
+    "Website order report": ("Website", ["SKU", "Website Order ID", "QUANTITY", "ORDER STATUS", "PRODUCT NAME"]),
+    "Shopify orders export": ("Website", ["Name", "Created at", "Lineitem sku", "Lineitem quantity", "Financial Status"]),
 }
+SIGNATURES = {fmt: cols for fmt, (_, cols) in FORMATS.items()}
 AMAZON_SIGNATURE = ["amazon-order-id", "asin", "purchase-date"]
-PII_COLS = ["NAME", "PHONE", "EMAIL", "GST Number"]                        # website export: dropped on read, never stored
+PII_COLS = ["NAME", "PHONE", "EMAIL", "GST Number"]                        # website order report: dropped on read, never stored
+# what a stored copy keeps / drops, per format, so buyer names, phones, e-mails and street addresses never reach data/raw
+SHOPIFY_KEEP = ["Name", "Id", "Created at", "Financial Status", "Fulfillment Status", "Cancelled at", "Currency", "Source", "Tags", "Vendor",
+                "Lineitem quantity", "Lineitem name", "Lineitem price", "Lineitem sku", "Lineitem fulfillment status",
+                "Shipping City", "Shipping Zip", "Shipping Province", "Shipping Province Name", "Shipping Country"]
+FLIPKART_GST_DROP = ["Beneficiary Name", "Business Name", "Business GST Number", "IMEI", "IRN", "Customer's Billing Pincode", "Customer's Billing State"]
 COLS = ["marketplace", "order_id", "line_id", "date", "month", "seller_sku", "base_sku", "sku_match", "item_id", "upc", "product_name", "mp_category",
         "mp_size", "quantity", "gross_units", "cancelled_units", "returned_units", "revenue", "order_status", "is_cancelled", "is_demand",
         "state", "region", "city", "pin", "district", "district_source", "source_file"]
@@ -76,13 +91,21 @@ def _read_any(path: Path, **kw) -> pd.DataFrame:
     from .ingest import _copy_locked
     if path.suffix.lower() == ".csv":
         return pd.read_csv(path, dtype=str, encoding="utf-8", encoding_errors="replace", low_memory=False, **kw)
+    def pick(src):
+        # the first sheet that holds a report the tool knows (the Flipkart GST workbook opens on a "Help" sheet), else the first sheet
+        sheets = pd.read_excel(src, dtype=str, sheet_name=None, **kw)
+        for frame in sheets.values():
+            if detect_format(frame.columns):
+                return frame
+        return next(iter(sheets.values()))
+
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Workbook contains no default style")      # marketplace exports often lack one; harmless
         try:
-            return pd.read_excel(path, dtype=str, **kw)
+            return pick(path)
         except PermissionError:
             with tempfile.TemporaryDirectory() as tmp:
-                return pd.read_excel(_copy_locked(path, Path(tmp)), dtype=str, **kw)
+                return pick(_copy_locked(path, Path(tmp)))
 
 
 # ------------------------------------------------------------------ the Master SKU sheet
@@ -159,15 +182,42 @@ def load_master() -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ the reports
-def detect(columns) -> str | None:
+def detect_format(columns) -> str | None:
+    """The report format a set of columns belongs to ('Amazon' for an All Orders report), or None."""
     cols = {str(c).strip() for c in columns}
     lower = {c.lower() for c in cols}
     if all(c in cols for c in AMAZON_SIGNATURE):
         return AMAZON
-    for name, need in SIGNATURES.items():
+    for fmt, need in SIGNATURES.items():
         if all(c.lower() in lower for c in need):
-            return name
+            return fmt
     return None
+
+
+def detect(columns) -> str | None:
+    """The marketplace a set of columns belongs to, or None."""
+    fmt = detect_format(columns)
+    return AMAZON if fmt == AMAZON else FORMATS[fmt][0] if fmt else None
+
+
+def sanitise(src: Path, dest_dir: Path, name: str | None = None) -> Path:
+    """Write the copy of a marketplace export the tool keeps: the report sheet only, as CSV, without buyer names, phones,
+    e-mails, street addresses or business details. Returns the path written. Raises ValueError for a file no reader knows."""
+    raw = _read_any(src)
+    raw.columns = [str(c).strip() for c in raw.columns]
+    fmt = detect_format(raw.columns)
+    if fmt is None or fmt == AMAZON:
+        raise ValueError(f"{src.name}: not a marketplace sales report the tool knows")
+    if fmt == "Shopify orders export":
+        raw = raw[[c for c in SHOPIFY_KEEP if c in raw.columns]]
+    elif fmt == "Flipkart GST sales report":
+        raw = raw.drop(columns=[c for c in FLIPKART_GST_DROP if c in raw.columns])
+    elif fmt == "Website order report":
+        raw = raw.drop(columns=[c for c in raw.columns if c.upper() in {x.upper() for x in PII_COLS} or c.lower().startswith("payer_")])
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    out = dest_dir / ((name or src.stem) + ".csv")
+    raw.to_csv(out, index=False)
+    return out
 
 
 def _col(df: pd.DataFrame, name: str) -> pd.Series:
@@ -305,22 +355,108 @@ def _website(df: pd.DataFrame, known_skus: set) -> pd.DataFrame:
     return out
 
 
-READERS = {"Flipkart": _flipkart, "Myntra": _myntra, "Ajio": _ajio, "Blinkit": _blinkit}
+def _sku_from_name(name: pd.Series, sku: pd.Series, known_skus: set) -> pd.Series:
+    """Where a line has no SKU, the SKU spelled inside its product name ('... / SKU: HM162-158-DBRN-4FT'), taken only when the
+    Master sheet or the fabric sheet knows it."""
+    todo = sku.isna()
+    if not todo.any() or not known_skus:
+        return sku
+    tokens = name[todo].astype("string").str.upper().str.findall(r"[A-Z]{2,6}[-_][A-Z0-9][A-Z0-9&_.-]{2,}")
+    found = tokens.map(lambda ts: next((t.rstrip(".-") for t in ts if t.rstrip(".-") in known_skus), pd.NA))
+    sku = sku.astype("string").copy()
+    sku[todo] = found.astype("string")
+    return sku
+
+
+def _flipkart_gst(df: pd.DataFrame) -> pd.DataFrame:
+    """Flipkart's monthly GST sales report: one row per tax event, many per order item. Netted per order item: units sold
+    (Sale events), cancelled after invoicing (Return / Cancellation), returned (Return / Return minus Return Cancellation).
+    Dated by the order date, so a month's demand is the orders placed in it, as on every other marketplace."""
+    clean = lambda c: _col(df, c).astype("string").str.replace('"', "", regex=False).str.strip()
+    sub = clean("Event Sub Type").str.lower()
+    qty, amt = _num(_col(df, "Item Quantity")).fillna(0), _num(_col(df, "Buyer Invoice Amount")).fillna(0)
+    x = pd.DataFrame({
+        "oi": clean("Order Item ID"), "order_id": clean("Order ID"), "fsn": clean("FSN"), "title": clean("Product Title/Description"),
+        "sku": _norm(clean("SKU").str.replace(r"^SKU:", "", regex=True)),
+        "date": pd.to_datetime(_col(df, "Order Date"), errors="coerce"),
+        "sale": qty.where(sub == "sale", 0), "cancel": qty.where(sub == "cancellation", 0),
+        "ret": qty.where(sub == "return", 0) - qty.where(sub == "return cancellation", 0),
+        "rev": amt.where(sub.isin(["sale", "cancellation"]), 0),          # cancellation amounts are negative
+        "state": clean("Customer's Delivery State"), "pin": clean("Customer's Delivery Pincode"),
+    })
+    first = lambda s_: s_.dropna().iloc[0] if s_.notna().any() else pd.NA
+    g = x.groupby(["oi", "sku"], dropna=False).agg(order_id=("order_id", first), date=("date", "min"), item_id=("fsn", first), product_name=("title", first),
+                                                    sale=("sale", "sum"), cancel=("cancel", "sum"), ret=("ret", "sum"), rev=("rev", "sum"),
+                                                    state=("state", first), pin=("pin", first)).reset_index()
+    sold = g["sale"]
+    # a cancellation whose sale was invoiced before this report's first month cancels nothing inside it
+    cancelled = np.minimum(g["cancel"], sold)
+    return pd.DataFrame({
+        "order_id": g["order_id"].astype("string"), "line_id": "GST|" + g["oi"].astype(str) + "|" + g["sku"].astype(str),
+        "date": g["date"], "seller_sku": g["sku"].astype("string"), "item_id": g["item_id"].astype("string"),
+        "upc": pd.Series(pd.NA, index=g.index, dtype="string"), "product_name": g["product_name"].astype("string"),
+        "mp_category": pd.Series(pd.NA, index=g.index, dtype="string"), "mp_size": pd.Series(pd.NA, index=g.index, dtype="string"),
+        "quantity": (sold - cancelled).clip(lower=0), "gross_units": sold, "cancelled_units": cancelled,
+        # a return of a sale invoiced before this report's first month stays as a return-only line (0 units), so returns add up
+        "returned_units": g["ret"].clip(lower=0), "revenue": g["rev"].clip(lower=0),
+        "order_status": pd.Series(pd.NA, index=g.index, dtype="string"), "state": g["state"].astype("string"),
+        "city": pd.Series(pd.NA, index=g.index, dtype="string"), "pin": g["pin"].astype("string"),
+    })
+
+
+def _shopify(df: pd.DataFrame, known_skus: set) -> pd.DataFrame:
+    """Shopify's orders export: one row per line item; order-level fields (status, cancellation, tags, shipping address) are
+    filled on the order's first row only and are carried to its other rows here. Cancelled = 'Cancelled at' set. Returned =
+    an RTO tag from the courier, a refund, or a restocked line. The test line 'test for store credits' is not a product."""
+    df = df.copy()
+    order = _col(df, "Name").astype("string").str.strip()
+    for c in ("Financial Status", "Cancelled at", "Tags", "Shipping City", "Shipping Zip", "Shipping Province", "Shipping Province Name"):
+        if c in df.columns:
+            df[c] = df[c].groupby(order).transform("first")
+    lname = _col(df, "Lineitem name").astype("string").str.strip()
+    keep = ~lname.str.match(r"(?i)test\b", na=False)
+    df, order, lname = df[keep], order[keep], lname[keep]
+    qty, price = _num(_col(df, "Lineitem quantity")).fillna(0), _num(_col(df, "Lineitem price")).fillna(0)
+    cancelled = _col(df, "Cancelled at").notna()
+    tags = _col(df, "Tags").astype("string").str.lower().fillna("")
+    fin = _col(df, "Financial Status").astype("string").str.lower().fillna("")
+    returned = ~cancelled & (tags.str.contains("rto", regex=False) | fin.isin(["refunded", "partially_refunded"])
+                             | _col(df, "Lineitem fulfillment status").astype("string").str.lower().eq("restocked"))
+    sku = _norm(_col(df, "Lineitem sku").astype("string").str.rstrip("#"))
+    sku = _sku_from_name(lname, sku, known_skus)
+    state = _col(df, "Shipping Province Name").astype("string")
+    return pd.DataFrame({
+        "order_id": order, "line_id": "SHOP|" + order.astype(str) + "|" + order.groupby(order).cumcount().astype(str),
+        "date": pd.to_datetime(_col(df, "Created at").astype("string").str[:19], errors="coerce"),
+        "seller_sku": sku, "item_id": pd.Series(pd.NA, index=df.index, dtype="string"), "upc": pd.Series(pd.NA, index=df.index, dtype="string"),
+        "product_name": lname, "mp_category": pd.Series(pd.NA, index=df.index, dtype="string"), "mp_size": pd.Series(pd.NA, index=df.index, dtype="string"),
+        "quantity": np.where(cancelled, 0, qty), "gross_units": qty, "cancelled_units": np.where(cancelled, qty, 0),
+        "returned_units": np.where(returned, qty, 0), "revenue": np.where(cancelled, 0.0, price * qty),     # line price is per unit, before order discounts
+        "order_status": fin.where(~cancelled, "cancelled"), "state": state.fillna(_col(df, "Shipping Province").astype("string")),
+        "city": _col(df, "Shipping City").astype("string"), "pin": _col(df, "Shipping Zip").astype("string").str.lstrip("'"),
+    })
+
+
+READERS = {"Flipkart earn more report": _flipkart, "Flipkart GST sales report": _flipkart_gst, "Myntra seller orders": _myntra,
+           "Ajio drop-ship orders": _ajio, "Blinkit sales": _blinkit}
 
 
 def read_report(path: Path, known_skus: set = frozenset()) -> tuple[str, pd.DataFrame]:
     """(marketplace, standard rows) for one export; raises ValueError for a file no reader recognises."""
     raw = _read_any(path)
     raw.columns = [str(c).strip() for c in raw.columns]
-    name = detect(raw.columns)
-    if name is None:
+    fmt = detect_format(raw.columns)
+    if fmt is None:
         raise ValueError(f"{path.name}: not a marketplace sales report the tool knows (Flipkart, Myntra, Ajio, Blinkit, website)")
-    if name == AMAZON:
+    if fmt == AMAZON:
         raise ValueError(f"{path.name}: an Amazon All Orders report; put it in {cfg.RAW_DIR} for python -m demand.ingest")
-    df = _website(raw, known_skus) if name == "Website" else READERS[name](raw)
+    name = FORMATS[fmt][0]
+    df = (_website(raw, known_skus) if fmt == "Website order report" else _shopify(raw, known_skus) if fmt == "Shopify orders export"
+          else READERS[fmt](raw))
     # a line with nothing on it is dropped; one that only carries a return of an earlier sale (Flipkart: gross 0, return 1) stays, so returns add up
     df = df[df["date"].notna() & ((df["gross_units"] > 0) | (df["cancelled_units"] > 0) | (df["returned_units"] > 0))].copy()
     df["marketplace"], df["source_file"] = name, path.name
+    df.attrs["format"] = fmt
     df["date"] = df["date"].dt.normalize()
     df["month"] = df["date"].dt.strftime("%Y-%m")
     for c in ("quantity", "gross_units", "cancelled_units", "returned_units"):
@@ -363,9 +499,12 @@ def describe_item(marketplace: str, name: str) -> dict:
         out["size"] = f"{m.group(1)} x {m.group(2)} Inch"
         out["basis"] = "size from the item name"
     if cat == "Curtain":
-        ft = re.search(r"(?<![\d.])(\d{1,2})\s*(?:feet|ft|foot)\b", low)
-        if ft:
-            out["size"], out["basis"] = f"{int(ft.group(1))} Feet", "length from the item name"
+        # every length the name states, in words or in a SKU code at the end ('7 Ft / Pack of 2 SKU HM152-065-GRWH-4.5FT')
+        lengths = sorted({float(x) for x in re.findall(r"(?<![\d.])(\d{1,2}(?:\.\d)?)\s*(?:feet|ft|foot)\b", low)})
+        if len(lengths) > 1:
+            out["basis"] = "the name gives two lengths (" + " and ".join(f"{x:g} ft" for x in lengths) + "): fill in `size`"
+        elif lengths:
+            out["size"], out["basis"] = f"{lengths[0]:g} Feet", "length from the item name"
         else:
             for word, feet in CURTAIN_WORDS:
                 if word in low:
@@ -441,7 +580,12 @@ def items_table() -> pd.DataFrame:
     f["asin"] = NOSKU_KEY + _item_key(f["marketplace"], f["item_id"], f["product_name"])
     has_sku = f["base_sku"].str.strip() != ""
     complete = (f["fabric_product"].str.strip() != "") & (f["size"].str.strip() != "") & (f["pieces"].str.strip() != "")
-    f["status"] = np.select([has_sku, complete], ["tied to base SKU", "metres by size rule"], "needs size / pieces or a base SKU")
+    from . import fabric as FB
+    rules = FB.size_rules(FB.load_fabric())
+    norm = f["size"].map(lambda v: re.sub(r"\s+", " ", v.strip()) if "Feet" in v else FB._norm_size(v) if v.strip() else "")
+    has_rule = pd.Series([(p_, s_) in rules for p_, s_ in zip(f["fabric_product"], norm)], index=f.index)
+    f["status"] = np.select([has_sku, complete & has_rule, complete], ["tied to base SKU", "metres by size rule", "size not on the fabric sheet"],
+                            "needs size / pieces or a base SKU")
     return f
 
 
@@ -527,7 +671,7 @@ def update_marketplaces(log=print) -> pd.DataFrame | None:
             manifest["reports"][f.name] = {"skipped": str(e)}
             continue
         frames.append(df)
-        manifest["reports"][f.name] = {"marketplace": name, "rows": int(len(df)), "units": int(df["quantity"].sum()),
+        manifest["reports"][f.name] = {"marketplace": name, "format": df.attrs.get("format", ""), "rows": int(len(df)), "units": int(df["quantity"].sum()),
                                        "from": str(df["date"].min().date()), "to": str(df["date"].max().date())}
         log(f"  {name}: {len(df):,} lines, {int(df['quantity'].sum()):,} demand units, {df['date'].min():%d %b %Y} - {df['date'].max():%d %b %Y}")
     if not frames:
@@ -537,9 +681,23 @@ def update_marketplaces(log=print) -> pd.DataFrame | None:
     # a month re-exported replaces the earlier copy of the same lines (the later file wins)
     mp["_file_order"] = mp["source_file"].map({f.name: i for i, f in enumerate(files)})
     mp = mp.sort_values("_file_order").drop_duplicates(["marketplace", "line_id"], keep="last").drop(columns="_file_order")
+    # an item id is the marketplace's own product key (Blinkit): where one of its exports gives the item's SKU (Blinkit's "Order data"
+    # has a Skus column), every line of that item id without a SKU (its "Sales Summary") takes it. Only item ids that map to exactly
+    # one SKU are used; the rest stay for the item table.
+    by_item = mp[mp["seller_sku"].notna() & mp["item_id"].notna() & (mp["marketplace"] == "Blinkit")].groupby(["marketplace", "item_id"])["seller_sku"].agg(["nunique", "first"])
+    item_sku = by_item.loc[by_item["nunique"] == 1, "first"]
+    from_item = mp["seller_sku"].isna() & mp["item_id"].notna()
+    if from_item.any() and len(item_sku):
+        learnt = pd.Series(list(zip(mp.loc[from_item, "marketplace"], mp.loc[from_item, "item_id"])), index=mp.index[from_item]).map(item_sku)
+        mp.loc[learnt.dropna().index, "seller_sku"] = learnt.dropna().astype("string")
+        from_item = pd.Series(False, index=mp.index)
+        from_item[learnt.dropna().index] = True
+    else:
+        from_item = pd.Series(False, index=mp.index)
     # base SKU: the Master sheet's, else the seller SKU as it is; Blinkit items through the reference file
     mp["base_sku"] = mp["seller_sku"].map(alias)
-    mp["sku_match"] = np.select([mp["seller_sku"].isna(), mp["base_sku"].notna()], ["no SKU on report", "master sheet"], "not in master")
+    mp["sku_match"] = np.select([mp["seller_sku"].isna(), from_item & mp["base_sku"].notna(), mp["base_sku"].notna()],
+                                ["no SKU on report", "item id -> SKU (marketplace order data)", "master sheet"], "not in master")
     mp["base_sku"] = mp["base_sku"].fillna(mp["seller_sku"])
     items = update_items_file(mp)
     filled = items[items["base_sku"].str.strip() != ""]
@@ -551,8 +709,19 @@ def update_marketplaces(log=print) -> pd.DataFrame | None:
         mp.loc[hit, "sku_match"] = "reference file"
     mp = mp[COLS].sort_values(["date", "marketplace"]).reset_index(drop=True)
     mp.to_parquet(cfg.MARKETPLACE_PARQUET, index=False)
-    manifest["items_without_sku"] = int(len(items)), int(len(filled))
-    manifest["items_by_rule"] = int((items_table()["status"] == "metres by size rule").sum())
+    # per-file figures after duplicate lines are dropped (a line repeated in one export, or a month re-exported, counts once), dated by demand
+    for fname, part in mp.groupby("source_file"):
+        dem = part[part["is_demand"]]
+        rec = manifest["reports"].get(fname, {})
+        rec.update(rows=int(len(part)), units=int(dem["quantity"].sum()),
+                   **({"from": str(dem["date"].min().date()), "to": str(dem["date"].max().date())} if len(dem) else {}))
+        manifest["reports"][fname] = rec
+    # items the current reports still name without a SKU (rows kept in the table for items no longer sold this way are not counted)
+    in_use = set(_item_key(mp["marketplace"], mp["item_id"], mp["product_name"])[mp["sku_match"].isin(["no SKU on report", "reference file"])])
+    used = items[_item_key(items["marketplace"], items["item_id"], items["product_name"]).isin(in_use)]
+    manifest["items_without_sku"] = int(len(used)), int((used["base_sku"].str.strip() != "").sum())
+    it = items_table()
+    manifest["items_by_rule"] = int(((it["status"] == "metres by size rule") & _item_key(it["marketplace"], it["item_id"], it["product_name"]).isin(in_use)).sum())
     manifest["files"]["__items__"] = ({"size": cfg.MARKETPLACE_ITEMS_CSV.stat().st_size, "mtime": int(cfg.MARKETPLACE_ITEMS_CSV.stat().st_mtime)}
                                       if cfg.MARKETPLACE_ITEMS_CSV.exists() else None)
     cfg.MARKETPLACE_MANIFEST.write_text(json.dumps(manifest, indent=2))
@@ -665,6 +834,7 @@ def mapping_summary(mp: pd.DataFrame, pf: pd.DataFrame) -> pd.DataFrame:
     g = d.assign(with_m=with_m).groupby("marketplace")
     t = pd.DataFrame({"lines": g.size(), "units": g["quantity"].sum(), "products": g["asin"].nunique(),
                       "units_master_sheet": g.apply(lambda x: x.loc[x["sku_match"] == "master sheet", "quantity"].sum(), include_groups=False),
+                      "units_item_id": g.apply(lambda x: x.loc[x["sku_match"] == "item id -> SKU (marketplace order data)", "quantity"].sum(), include_groups=False),
                       "units_not_in_master": g.apply(lambda x: x.loc[x["sku_match"] == "not in master", "quantity"].sum(), include_groups=False),
                       "units_no_sku": g.apply(lambda x: x.loc[x["sku_match"].isin(["no SKU on report", "reference file"]), "quantity"].sum(), include_groups=False),
                       "units_amazon_listing": g.apply(lambda x: x.loc[x["key_source"] == "Amazon listing", "quantity"].sum(), include_groups=False),

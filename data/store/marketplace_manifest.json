@@ -4,9 +4,65 @@
       "size": 37480,
       "mtime": 1794545350
     },
+    "Blinkit Sales Report (Mar-Sep 2026).csv": {
+      "size": 4066545,
+      "mtime": 1795435785
+    },
+    "Flipkart Sales Report (Apr-Sep 2026).csv": {
+      "size": 30517988,
+      "mtime": 1795434247
+    },
     "Flipkart Sales Report (Oct).xlsx": {
-      "size": 528386,
-      "mtime": 1794545350
+      "size": 523312,
+      "mtime": 1795424164
+    },
+    "Myntra Sales Report (2025-10).csv": {
+      "size": 6898857,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2025-11).csv": {
+      "size": 3616022,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2025-12).csv": {
+      "size": 3064075,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-01).csv": {
+      "size": 2333696,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-02).csv": {
+      "size": 3006051,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-03).csv": {
+      "size": 4371652,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-04).csv": {
+      "size": 4602830,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-05).csv": {
+      "size": 4698120,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-06).csv": {
+      "size": 5310700,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-07).csv": {
+      "size": 4545818,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-08).csv": {
+      "size": 4203069,
+      "mtime": 1795410480
+    },
+    "Myntra Sales Report (2026-09).csv": {
+      "size": 3571177,
+      "mtime": 1795410480
     },
     "Myntra Sales Report (Oct).csv": {
       "size": 7141849,
@@ -15,6 +71,10 @@
     "October BLinkit Order data 2.xlsx": {
       "size": 303518,
       "mtime": 1794828904
+    },
+    "Website Orders (Jan-Sep 2026).csv": {
+      "size": 7189478,
+      "mtime": 1795434249
     },
     "Website Sales Report (Oct).csv": {
       "size": 2184172,
@@ -26,27 +86,142 @@
       "name": "Master SKU Sheet.xlsx"
     },
     "__items__": {
-      "size": 1433,
-      "mtime": 1794829207
+      "size": 5264,
+      "mtime": 1795435824
     }
   },
   "reports": {
     "Ajio Sales Report (Oct).xlsx": {
       "marketplace": "Ajio",
+      "format": "Ajio drop-ship orders",
       "rows": 115,
       "units": 160,
       "from": "2026-10-01",
       "to": "2026-10-31"
     },
+    "Blinkit Sales Report (Mar-Sep 2026).csv": {
+      "marketplace": "Blinkit",
+      "format": "Blinkit sales",
+      "rows": 9861,
+      "units": 10445,
+      "from": "2026-03-01",
+      "to": "2026-09-30"
+    },
+    "Flipkart Sales Report (Apr-Sep 2026).csv": {
+      "marketplace": "Flipkart",
+      "format": "Flipkart GST sales report",
+      "rows": 40040,
+      "units": 47052,
+      "from": "2026-03-30",
+      "to": "2026-09-30"
+    },
     "Flipkart Sales Report (Oct).xlsx": {
       "marketplace": "Flipkart",
+      "format": "Flipkart earn more report",
       "rows": 6635,
       "units": 10704,
       "from": "2026-10-01",
       "to": "2026-10-31"
     },
+    "Myntra Sales Report (2025-10).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 11102,
+      "units": 9347,
+      "from": "2025-10-01",
+      "to": "2025-10-31"
+    },
+    "Myntra Sales Report (2025-11).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 5931,
+      "units": 5112,
+      "from": "2025-11-01",
+      "to": "2025-11-30"
+    },
+    "Myntra Sales Report (2025-12).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 4887,
+      "units": 4170,
+      "from": "2025-12-01",
+      "to": "2025-12-31"
+    },
+    "Myntra Sales Report (2026-01).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 3707,
+      "units": 3203,
+      "from": "2026-01-01",
+      "to": "2026-01-31"
+    },
+    "Myntra Sales Report (2026-02).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 4828,
+      "units": 4180,
+      "from": "2026-02-01",
+      "to": "2026-02-27"
+    },
+    "Myntra Sales Report (2026-03).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 6957,
+      "units": 5841,
+      "from": "2026-03-01",
+      "to": "2026-03-31"
+    },
+    "Myntra Sales Report (2026-04).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 7313,
+      "units": 6214,
+      "from": "2026-04-01",
+      "to": "2026-04-30"
+    },
+    "Myntra Sales Report (2026-05).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 7405,
+      "units": 6289,
+      "from": "2026-05-01",
+      "to": "2026-05-31"
+    },
+    "Myntra Sales Report (2026-06).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 8422,
+      "units": 7248,
+      "from": "2026-06-01",
+      "to": "2026-06-30"
+    },
+    "Myntra Sales Report (2026-07).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 7243,
+      "units": 6303,
+      "from": "2026-07-01",
+      "to": "2026-07-31"
+    },
+    "Myntra Sales Report (2026-08).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 6601,
+      "units": 5707,
+      "from": "2026-08-01",
+      "to": "2026-08-31"
+    },
+    "Myntra Sales Report (2026-09).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 5644,
+      "units": 4876,
+      "from": "2026-09-01",
+      "to": "2026-09-30"
+    },
     "Myntra Sales Report (Oct).csv": {
       "marketplace": "Myntra",
+      "format": "Myntra seller orders",
       "rows": 11335,
       "units": 9501,
       "from": "2026-10-01",
@@ -54,13 +229,23 @@
     },
     "October BLinkit Order data 2.xlsx": {
       "marketplace": "Blinkit",
+      "format": "Blinkit sales",
       "rows": 1855,
       "units": 2007,
       "from": "2026-10-01",
       "to": "2026-10-31"
     },
+    "Website Orders (Jan-Sep 2026).csv": {
+      "marketplace": "Website",
+      "format": "Shopify orders export",
+      "rows": 24754,
+      "units": 27351,
+      "from": "2026-01-01",
+      "to": "2026-09-30"
+    },
     "Website Sales Report (Oct).csv": {
       "marketplace": "Website",
+      "format": "Website order report",
       "rows": 2998,
       "units": 3826,
       "from": "2026-10-01",
@@ -207,8 +392,8 @@
     ]
   },
   "items_without_sku": [
-    7,
+    30,
     0
   ],
-  "items_by_rule": 3
+  "items_by_rule": 2
 }

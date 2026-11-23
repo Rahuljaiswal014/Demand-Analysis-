@@ -3,10 +3,14 @@
 # carries the whole dataset without the duplicates.
 /*.xlsx
 /*.txt
+/*.csv
 
 # The cleaned parquet store under data/store/ IS committed, so the deployed app ships with
 # exactly the dataset it reads locally. Only the rebuildable cache inside it is ignored.
 data/store/*.building
+# The analyst database is a rebuildable cache over the parquet files (demand/ai.py ensure_database builds it on first
+# use, or at deploy on Render) and is past GitHub's 100 MB file limit, so it is not committed.
+data/store/analyst.duckdb
 
 __pycache__/
 .streamlit/secrets.toml
@@ -28,3 +32,8 @@ venv/
 # Drop folders for raw marketplace exports (the website export carries buyer contact details): the copies the tool
 # ingests are written to data/raw/marketplaces/ without those columns.
 /sales reports*/
+
+# Raw drop folders as received (the website export has buyer names, phones, e-mails and addresses). The tool keeps
+# PII-free copies in data/raw/marketplaces/.
+/Website Orders/
+/myntra order data/
