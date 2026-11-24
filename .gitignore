@@ -37,3 +37,6 @@ venv/
 # PII-free copies in data/raw/marketplaces/.
 /Website Orders/
 /myntra order data/
+
+# Parity references captured from the Streamlit app: confidential business figures, kept on this computer only.
+/tests/parity/golden/

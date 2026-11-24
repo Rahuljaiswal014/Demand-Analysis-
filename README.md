@@ -11,6 +11,26 @@ python -m demand.ingest          # reads new report files, rebuilds the store, f
 streamlit run app.py             # dashboard at http://localhost:8501
 ```
 
+## The new app (React + FastAPI, in migration)
+
+The dashboard is being moved from Streamlit to a standalone React frontend (`web/`) with a FastAPI backend (`api/`); the plan
+and its progress are in `docs/react-migration-plan.md`. Both apps read the same data and run side by side until every page
+has moved; pages not yet moved link to their Streamlit version.
+
+```bash
+run_app.bat                      # builds the web app the first time, then serves it at http://127.0.0.1:8600
+# or, while developing:
+python -m api                    # backend at http://127.0.0.1:8600 (API docs at /api/docs)
+cd web && npm install && npm run dev   # frontend with live reload at http://127.0.0.1:5173
+```
+
+The new app has no login yet, so it listens on this computer only. It does not use Streamlit (`api/requirements.txt`).
+
+Moved so far, each checked figure for figure against the Streamlit version: Overview, Data, Products, Geography, Trends,
+Season & climate, Lifecycle, Most & least ordered, Demand calendar, Forecast & suggestions, Future years (ML) and Fabric
+consumption, Outsourced stock and Monthly reports (all tabs and downloads, incl. the Excel workbook). Still in Streamlit: AI suggestions, AI analyst and
+uploading new files on the Data page.
+
 ## Monthly reports and downloads
 
 Page **Monthly reports** (and the **By month** tab of *Fabric consumption*) works month by month instead of by the sidebar

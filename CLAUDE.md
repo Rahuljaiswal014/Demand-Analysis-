@@ -126,6 +126,34 @@ order-system report Oct), Flipkart Apr – Oct 2026 (GST sales report Apr–Sep,
 - Every reconciliation against the raw files must match exactly (rows, gross / cancelled / returned / demand units,
   revenue, distinct SKUs and orders, date range). Re-run one after any reader change.
 
+## New app: api/ (FastAPI) + web/ (React), migration in progress
+
+Plan, decisions and phase status: `docs/react-migration-plan.md` (approved 2026-11-24). Decisions: exact parity with Streamlit;
+ECharts used sparingly (a chart only where a table would not do); no login yet (so 127.0.0.1 only); phone view dropped;
+standalone (no Streamlit import anywhere in api/ or web/; `demand/config.py` reads Streamlit secrets only if Streamlit is already
+loaded). Streamlit (`app.py`) stays unchanged as the fallback and the parity reference.
+
+- Run: `python -m api` (port **8600**; 8000 is taken by Splunk on this machine), `cd web && npm run dev` (5173, proxies /api).
+  `run_app.bat` builds web/dist once and serves it from the API. After changing api/ or demand/, restart the API.
+- `api/store.py` loads exactly what app.py `load()` + `marketplaces()` load, once (StoreHolder, background load, `/api/status`;
+  reloads when the store files change). `api/filters.py` = the sidebar (D, D_M, MP_M, FILT key). `api/cache.py` = st.cache_data
+  (keyed on store version + args, bounded, single-flight). `api/services/shared.py` = app.py's cached functions one for one.
+- Page logic moves **verbatim** from the app.py page block into `api/services/<page>.py`, the HTTP layer into
+  `api/routers/<page>.py`; responses use `api/schemas.py` (Table = columns + rows, Metric = label + formatted value) built with
+  `api/tables.py` (`to_table`, `pretty`, `inr`, `csv_response`). Displayed strings (metric values, captions) are formatted on the
+  server exactly as app.py formats them.
+- web/: Vite + React 19 + TS (strict), TanStack Query / Table (+ virtual), ECharts (`src/charts/EChart.tsx`, palette from
+  `src/lib/theme.ts` = app.py LIGHT/DARK), Tailwind v4 tokens in `src/index.css`. Filters live in the URL (`src/api/filters.ts`).
+  Types: `npm run gen:api` (API must be running) writes `src/api/schema.d.ts`. Register a migrated page in `MIGRATED`
+  (`src/app/App.tsx`); others show `NotYetMigrated` with a link to Streamlit. `npm run build` must pass (`tsc --noEmit`).
+- Parity: `python -m tests.parity.capture [--pages ...] [--combos ...]` stores every Streamlit page's metrics / tables / texts
+  under `tests/parity/golden/` (gitignored, confidential). `tests/parity/compare.py` compares API output to them; a page is
+  migrated only when its comparison is empty for every combination.
+  Pages with their own controls also get a live test (`tests/parity/test_phase4_controls.py`: AppTest with widget keys set,
+  compared to the API, plus the data inside Streamlit's Plotly charts via `tests/parity/charts.py`) and a download test
+  (`test_phase4_downloads.py`: Streamlit's download bytes read from AppTest's media store vs the API's CSV, byte for byte).
+  capture.py sets only sidebar filters (`at.sidebar.multiselect`): page widgets can share a label (Fabric's "Category").
+
 ## app.py structure and conventions
 
 - One file, ~2,400 lines: gate -> theme/CSS -> chart helpers -> cached loaders -> phone view (`?view=phone`, ends with

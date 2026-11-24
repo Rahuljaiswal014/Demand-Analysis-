@@ -22,9 +22,14 @@ _load_dotenv(ROOT / ".env")                # holds ANTHROPIC_API_KEY; never comm
 
 def _cloud_secret(name: str) -> str | None:
     """A setting from Streamlit's own secrets store, or None. Never raises: there is no secrets store when
-    the app runs locally, and reading one that does not exist is not an error."""
+    the app runs locally, and reading one that does not exist is not an error.
+    Only consulted when Streamlit is already loaded (the Streamlit dashboard imports it first); the standalone app
+    (api/ + web/) never imports Streamlit."""
+    import sys
+    st = sys.modules.get("streamlit")
+    if st is None:
+        return None
     try:
-        import streamlit as st
         return st.secrets.get(name) or None
     except Exception:
         return None

@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/* Dark mode follows a class on <html> (set from the theme toggle, defaulting to the system setting). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Colours are the Streamlit dashboard's palettes (app.py LIGHT / DARK), so charts and categories keep their meaning. */
+:root {
+  --page: #f6f6f3;
+  --panel: #ffffff;
+  --panel-2: #f0efec;
+  --sidebar: #ecebe6;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --line: #e1e0d9;
+  --line-strong: #c3c2b7;
+  --accent: #2a78d6;
+  --accent-soft: #e6f0fb;
+  --danger: #c8392f;
+  --ok: #1baf7a;
+  --warn: #c98500;
+  color-scheme: light;
+}
+
+.dark {
+  --page: #0d0d0d;
+  --panel: #1a1a19;
+  --panel-2: #232321;
+  --sidebar: #141413;
+  --ink: #ffffff;
+  --ink-2: #c3c2b7;
+  --muted: #898781;
+  --line: #2c2c2a;
+  --line-strong: #383835;
+  --accent: #3987e5;
+  --accent-soft: #15273d;
+  --danger: #e66767;
+  --ok: #199e70;
+  --warn: #c98500;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-sidebar: var(--sidebar);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* numbers line up in tables and KPI tiles */
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* markdown from the rule-based key points and Claude's answers */
+.prose-hm p { margin: 0.35rem 0; line-height: 1.55; }
+.prose-hm ul { margin: 0.3rem 0 0.3rem 1.1rem; list-style: disc; }
+.prose-hm ol { margin: 0.3rem 0 0.3rem 1.2rem; list-style: decimal; }
+.prose-hm li { margin: 0.2rem 0; line-height: 1.5; }
+.prose-hm strong { font-weight: 650; }
+.prose-hm code { font-size: 0.85em; background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; }
+.prose-hm table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.86rem; }
+.prose-hm th, .prose-hm td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; }
+.prose-hm h1, .prose-hm h2, .prose-hm h3 { font-weight: 650; margin: 0.8rem 0 0.3rem; font-size: 1rem; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

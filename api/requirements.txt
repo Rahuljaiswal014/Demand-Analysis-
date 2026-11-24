@@ -1,0 +1,15 @@
+# The standalone app's backend. No Streamlit: the Streamlit dashboard keeps its own requirements.txt in the project root.
+# Analysis libraries are pinned to the same versions as the Streamlit app, so both compute identical figures.
+pandas==3.0.6
+numpy==2.5.3
+openpyxl==3.1.5            # reads the Amazon and marketplace workbooks on ingest
+pyarrow==25.0.1            # parquet engine for data/store
+duckdb==1.5.5              # read-only SQL database for the AI analyst
+requests==2.32.3           # Open-Meteo weather download
+anthropic==1.7.0           # Claude analyst (API backend)
+scikit-learn==1.9.1        # the long-range prediction model
+# web layer
+fastapi==0.141.1
+uvicorn==0.52.4
+pydantic==2.13.4
+python-multipart==0.0.32   # file uploads (Data page)
