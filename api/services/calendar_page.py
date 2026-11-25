@@ -89,4 +89,9 @@ def calendar(store, filt: tuple, level_label: str, place: str | None, item_label
         "heat": heat_payload(idx, mid=100),
         "heat_caption": f"Heatmap: index 100 = that category's average month in this place; the first {n_months} columns are actual, the rest predicted.",
         "key_points": INS.calendar(pm, where),
+        "_brief": {"key": "calendar",
+                   "tables": {f"top {item_label} per month, actual and predicted ({where})": cal,
+                              f"units by month and category ({where})": pm.iloc[:n_months + 12]},
+                   "focus": (f"For {where}: say which products are in demand in which months, what to stock and when (production lead time about 6-8 weeks), "
+                             "which months need the most and the least inventory, and what is uncertain. Treat 'predicted' rows as model estimates.")},
     }

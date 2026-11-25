@@ -19,4 +19,6 @@ export function usePage<T>(path: string, extra: Params = {}, opts: { withFilters
 export interface MaybeEmpty {
   empty: boolean;
   message?: string;
+  /** id of the evidence behind this view, for "Go deeper with Claude" */
+  brief_id?: string;
 }

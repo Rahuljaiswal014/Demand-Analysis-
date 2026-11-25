@@ -7,6 +7,7 @@ import { KeyPoints } from "../components/KeyPoints";
 import { Segmented, Select, usePageParam } from "../components/Controls";
 import { InfoBox, Loadable, Spinner } from "../components/States";
 import { Lines, type LinesData } from "../charts/Lines";
+import { ClaudeBrief } from "../components/Claude";
 
 const DIMS = ["category", "curtain_type", "curtain_length"] as const;
 const pretty = (s: string) => s.replace("_", " ").replace(/^./, (c) => c.toUpperCase());
@@ -55,6 +56,7 @@ export default function Climate() {
             <SectionTitle>State explorer</SectionTitle>
             <StateExplorer d={d} group={group} />
             <KeyPoints markdown={d.key_points} />
+            <ClaudeBrief id={d.brief_id} />
           </>
         )}
       </Loadable>

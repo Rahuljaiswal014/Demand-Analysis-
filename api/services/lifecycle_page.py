@@ -49,6 +49,11 @@ def lifecycle_page(store, filt: tuple, stage: str) -> dict:
         "rows": to_table(rows[COLS], LABELS, FORMATS).model_dump(),
         "curve_options": [{"asin": a, "title": t} for a, t in zip(rows["asin"].head(300), rows["title"].head(300))],
         "key_points": INS.lifecycle(lc),
+        "_brief": {"key": "lifecycle",
+                   "tables": {"stage summary": ss, "top growth products": lc[lc["stage"] == "Growth"].nlargest(15, "units_last_4w")[COLS],
+                              "largest declining products": lc[lc["stage"] == "Decline"].nlargest(15, "units_total")[COLS],
+                              "recent launches": lc[lc["stage"] == "Launch"].nlargest(10, "units_last_4w")[COLS]},
+                   "focus": "Assess the health of the product portfolio by lifecycle stage and recommend actions per stage."},
     }
 
 

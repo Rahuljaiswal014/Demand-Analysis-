@@ -1,39 +1,42 @@
 # HomeMonde Demand Analysis: working notes for Claude
 
-Streamlit dashboard for HomeMonde Lifestyle (home textiles, Jaipur; mostly curtains). Reads Amazon.in "All Orders" reports
-plus HomeMonde's own workbooks, cleans them into a parquet store, and shows demand, forecasts, ML prediction, fabric
-consumption (metres of each fabric code), outsourced stock and a Claude analyst. Users are the founder's office; they are
-not developers. README.md is the user-facing manual; this file is how the code works and how to change it safely.
+Web app for HomeMonde Lifestyle (home textiles, Jaipur; mostly curtains): React pages (`web/`) on a FastAPI backend (`api/`)
+over the analysis package `demand/`. Reads Amazon.in "All Orders" reports plus HomeMonde's own workbooks, cleans them into a
+parquet store, and shows demand, forecasts, ML prediction, fabric consumption (metres of each fabric code), outsourced stock,
+monthly reports and a Claude analyst. Users are the founder's office; they are not developers. README.md is the user-facing
+manual; this file is how the code works and how to change it safely.
+
+History: until 2026-11-25 this was a Streamlit app (`app.py`). It was migrated page by page with exact parity (every table,
+metric, caption and download compared against Streamlit; `docs/react-migration-plan.md`), then Streamlit was removed. Comments
+that say "app.py ..." describe where logic came from; the file itself is in git history only.
 
 ## Run, rebuild, test
 
 ```
-python -m streamlit run app.py --server.port 8501 --server.headless true   # local dashboard (run_dashboard.bat does the same)
+python -m api                                 # the app at http://127.0.0.1:8600 (run_dashboard.bat does the same, building web/dist first)
+cd web && npm run dev                         # live-reloading pages at 127.0.0.1:5173 (proxies /api to 8600)
+cd web && npm run build                       # tsc --noEmit + vite build -> web/dist (served by the API); must pass
 python -m demand.ingest                       # ingest new files: orders -> weather -> fabric -> outsource -> marketplaces
 python -m demand.ingest --refresh-products    # after changing category / attribute rules in ingest.py
 python -m demand.ingest --rebuild             # re-read every Amazon file from scratch
 python -c "from demand import ai; ai.ensure_database()"   # rebuild data/store/analyst.duckdb after any store change
+python -m pytest tests -q                     # all tests (reference snapshots + API, auth, upload)
 ```
 
 - Python 3.14 locally on Windows 11 (folder is OneDrive-synced), 3.12 on hosted deploys (`.python-version`). Library versions
-  are pinned in requirements.txt; bump locally and there together.
-- **Restart the dashboard after changing anything under `demand/`.** Streamlit reruns app.py on each click but keeps the
-  imported `demand` modules from server start, so a stale process throws errors the code on disk no longer has.
-  Find it with `netstat -ano | grep ":8501.*LISTENING"`, kill the PID, start again.
-- No test suite. Verify every change with Streamlit's AppTest (headless) and, for anything visual, Playwright screenshots
-  (`p.chromium.launch(channel="chrome")`) of the real page. Pattern used throughout:
-
-```python
-from streamlit.testing.v1 import AppTest
-at = AppTest.from_file("C:/Users/Lenovo/OneDrive/Documents/Demand_Analysis/app.py", default_timeout=1200)  # absolute path
-at.query_params["page"] = "Fabric consumption"
-at.session_state["fab_mkts"] = ["Blinkit"]      # widgets AppTest can't drive (pills) are set through their session key
-at.run(); assert not at.exception
-```
-
-  Test edge selections, not only the default view: one marketplace alone, a marketplace without addresses, an empty filter
-  result. Most past crashes were empty frames reaching a chart or `.iloc[0]`.
-- For screenshots, start a second server on port 8511 with `APP_PASSWORD=` so the gate is off.
+  are pinned in requirements.txt (the only requirements file); bump locally and there together. Port 8600: 8000 is Splunk here.
+- **Restart the API after changing anything under `api/` or `demand/`** (`netstat -ano | grep ":8600.*LISTENING"`, kill the
+  PID, `python -m api`). Rebuild web/dist after changing `web/` (or use `npm run dev`).
+- Tests: `tests/parity/` compares API output with **reference snapshots** of the Streamlit app (`tests/parity/golden/`,
+  gitignored, confidential; captured before Streamlit was removed, so they cannot be re-captured): every metric, table cell and
+  text per page under six filter combinations (+ six marketplace picks on Fabric). A change that moves a figure on purpose makes
+  a snapshot test fail: confirm the new figure is right, then say so; never "fix" a test by editing a snapshot.
+  `tests/test_api_foundations.py`, `tests/test_auth.py` (viewer gate), `tests/test_upload.py` (upload routing, on a temp folder:
+  never let a test write to data/).
+- Verify UI changes with Playwright screenshots of the real page (`p.chromium.launch(channel="chrome")`, a context with
+  `bypass_csp=True` so string waits work under the page's CSP; the main panel scrolls inside `<main>`). Test edge selections,
+  not only the default view: one marketplace alone, a marketplace without addresses, an empty filter result. Most past crashes
+  were empty frames reaching a chart or `.iloc[0]`.
 
 ## Data flow
 
@@ -44,6 +47,7 @@ Fabric Consumption*.xlsx + Old Fabric SKU*.xlsx --fabric.py--> fabric.parquet (+
 Outsource*.xlsx                      --sourcing.py--> outsource.parquet, outsource_history.parquet (every snapshot kept)
 data/raw/marketplaces/* + Master SKU Sheet.xlsx --marketplace.py--> marketplace.parquet, sku_master.parquet
 everything                           --ai.py-->     analyst.duckdb (read-only SQL for the Claude analyst)
+new upload (Data page)               --api/services/ingest_job.py--> the same steps as python -m demand.ingest / marketplace filing
 ```
 
 - data/raw/ and data/store/ are **committed** so a hosted deploy ships the whole dataset. Workbooks in the project root are
@@ -126,59 +130,44 @@ order-system report Oct), Flipkart Apr – Oct 2026 (GST sales report Apr–Sep,
 - Every reconciliation against the raw files must match exactly (rows, gross / cancelled / returned / demand units,
   revenue, distinct SKUs and orders, date range). Re-run one after any reader change.
 
-## New app: api/ (FastAPI) + web/ (React), migration in progress
+## The app: api/ (FastAPI) + web/ (React)
 
-Plan, decisions and phase status: `docs/react-migration-plan.md` (approved 2026-11-24). Decisions: exact parity with Streamlit;
-ECharts used sparingly (a chart only where a table would not do); no login yet (so 127.0.0.1 only); phone view dropped;
-standalone (no Streamlit import anywhere in api/ or web/; `demand/config.py` reads Streamlit secrets only if Streamlit is already
-loaded). Streamlit (`app.py`) stays unchanged as the fallback and the parity reference.
-
-- Run: `python -m api` (port **8600**; 8000 is taken by Splunk on this machine), `cd web && npm run dev` (5173, proxies /api).
-  `run_app.bat` builds web/dist once and serves it from the API. After changing api/ or demand/, restart the API.
-- `api/store.py` loads exactly what app.py `load()` + `marketplaces()` load, once (StoreHolder, background load, `/api/status`;
-  reloads when the store files change). `api/filters.py` = the sidebar (D, D_M, MP_M, FILT key). `api/cache.py` = st.cache_data
-  (keyed on store version + args, bounded, single-flight). `api/services/shared.py` = app.py's cached functions one for one.
-- Page logic moves **verbatim** from the app.py page block into `api/services/<page>.py`, the HTTP layer into
-  `api/routers/<page>.py`; responses use `api/schemas.py` (Table = columns + rows, Metric = label + formatted value) built with
-  `api/tables.py` (`to_table`, `pretty`, `inr`, `csv_response`). Displayed strings (metric values, captions) are formatted on the
-  server exactly as app.py formats them.
-- web/: Vite + React 19 + TS (strict), TanStack Query / Table (+ virtual), ECharts (`src/charts/EChart.tsx`, palette from
-  `src/lib/theme.ts` = app.py LIGHT/DARK), Tailwind v4 tokens in `src/index.css`. Filters live in the URL (`src/api/filters.ts`).
-  Types: `npm run gen:api` (API must be running) writes `src/api/schema.d.ts`. Register a migrated page in `MIGRATED`
-  (`src/app/App.tsx`); others show `NotYetMigrated` with a link to Streamlit. `npm run build` must pass (`tsc --noEmit`).
-- Parity: `python -m tests.parity.capture [--pages ...] [--combos ...]` stores every Streamlit page's metrics / tables / texts
-  under `tests/parity/golden/` (gitignored, confidential). `tests/parity/compare.py` compares API output to them; a page is
-  migrated only when its comparison is empty for every combination.
-  Pages with their own controls also get a live test (`tests/parity/test_phase4_controls.py`: AppTest with widget keys set,
-  compared to the API, plus the data inside Streamlit's Plotly charts via `tests/parity/charts.py`) and a download test
-  (`test_phase4_downloads.py`: Streamlit's download bytes read from AppTest's media store vs the API's CSV, byte for byte).
-  capture.py sets only sidebar filters (`at.sidebar.multiselect`): page widgets can share a label (Fabric's "Category").
-
-## app.py structure and conventions
-
-- One file, ~2,400 lines: gate -> theme/CSS -> chart helpers -> cached loaders -> phone view (`?view=phone`, ends with
-  `st.stop()`) -> sidebar filters -> `if page == ...` blocks for 16 pages (`PAGES`). `?page=` and `?tab=` deep-link.
-- Caching: `load()` and `marketplaces()` are `cache_resource` (shared read-only objects, never mutate them); derived tables
-  are `cache_data` keyed on `_mtime()` (max mtime of the stores) plus `_fab_mtime()` and a `FILT` tuple of the sidebar
-  filters. A new store file must be added to `_mtime()` or its changes will not show.
-- Globals after the sidebar: `D_ALL` (all Amazon demand), `D` (filtered), `D_M` (filtered, all months), `MP_D` / `MP_M`
-  (marketplace demand, same filters), `MKTS` (marketplaces loaded), `TITLES`, `SKU_TITLE`.
-- Fabric views stack Amazon and marketplace lines with `fabric_demand(amz, mp, mkts)` over `FAB_COLS`; the Fabric page's
-  marketplace pills set `MK`. Its tabs are addressed by name through `T["By marketplace"]`, never by index.
-- Chart helpers: `style`, `show` (every chart gets a deterministic key, so identical empty charts do not collide), `hbar`,
-  `heat` (tolerates an empty matrix), `lines`, `table` (pretty headers). Cards via `card(title, note)`.
-- Guard every chart, `.iloc[0]` and `selectbox` against an empty frame; show `st.info` with the reason instead.
-- Every new table the users read gets a CSV download (`st.download_button`, unique `key`). Monthly reports datasets go
-  through `monthly_datasets()` so the Excel workbook picks them up automatically.
+- `api/store.py` loads the stores once (StoreHolder, background load, `/api/status`; reloads by itself when a store file's
+  mtime changes, e.g. after an ingest). `api/filters.py` = the filter bar (D, D_M, MP_M, FILT key). `api/cache.py` = result
+  cache keyed on store version + args (bounded, single-flight). `api/services/shared.py` = the shared cached computations.
+- One service per page in `api/services/<page>.py` (logic), HTTP in `api/routers/` (`pages.py`, `fabric.py`, `ai.py`,
+  `auth.py`, `meta.py`); responses use `api/schemas.py` (Table = columns + rows, Metric = label + formatted value) built with
+  `api/tables.py` (`to_table`, `pretty`, `inr`, `csv_response`; timestamps serialised to the millisecond, midnight -> date).
+  Displayed strings (metric values, captions) are formatted on the server.
+- Every new table the users read gets a CSV download (an endpoint returning `csv_response`, byte-identical to
+  `frame.to_csv()`). Monthly datasets go through `api/services/monthly.py::monthly_datasets()` so the Excel workbook picks
+  them up automatically.
+- Guard every chart, `.iloc[0]` and selection against an empty frame; return `{"empty": True, "message": ...}` (or an info
+  field) with the reason instead.
 - Key points (`demand/insights.py`) are rule-based and computed from the same frames; keep them in step with page changes.
-- Copy style: plain sentences that say where a figure comes from and what to do about gaps; no jargon.
+- Claude: a page service puts the evidence for "Go deeper with Claude" in a private `_brief` key ({key, tables, focus});
+  `ai_page.public()` strips it from the response and registers it under `brief_id`, so the brief always sends the exact frames
+  of the view on screen. Claude calls (briefs, Forecast 12-week plan, AI suggestion plans, analyst questions) and the Data page
+  ingest run as background jobs (`api/jobs.py`: POST starts, GET /api/jobs/{id} polls; ingest is exclusive). demand/ai.py is
+  the Claude layer (API or Claude Code backend); plans are saved under data/store/ai_notes/.
+- Security: every POST needs header `X-HM-Client: web` (blocks cross-site triggering of paid Claude calls and uploads);
+  `APP_PASSWORD` turns on the viewer gate (`api/auth.py`: HMAC-signed session cookie, HttpOnly/SameSite=Strict, slowed
+  wrong-password attempts; health/status/auth stay open). Uploads keep the file name only, allowed types, 300 MB cap.
+  Security headers + CSP in `api/main.py`. Locally the app binds 127.0.0.1; `HOST`/`PORT` env for hosting.
+- web/: Vite + React 19 + TS (strict), TanStack Query / Table (+ virtual), ECharts (`src/charts/EChart.tsx`, palette in
+  `src/lib/theme.ts`), react-markdown + remark-gfm (Claude's tables), Tailwind v4 tokens in `src/index.css`. Filters live in
+  the URL (`src/api/filters.ts`), page controls via `usePageParam`. Pages are registered in `PAGE_VIEWS` (`src/app/App.tsx`)
+  and listed in `src/app/routes.ts`; old `?page=<Title>` links still open the matching page. Charts only where a table would
+  not do (time shapes); heatmaps are colour-shaded tables (`HeatTable`). Effects must not return values (`useEffect(() => {
+  ...; })`): Chrome's scroll methods now return Promises and React would call one as a cleanup.
+- Types: `npm run gen:api` (API must be running) writes `src/api/schema.d.ts`; page data types are hand-written next to pages.
 
 ## Hosting
 
-- Memory: ~1.7 GB resting, ~2.3 GB peak (Fabric page). Community Cloud (2.7 GB limit) struggles; Render blueprint
-  `render.yaml` uses the 4 GB plan; free 512 MB tiers cannot run it. Free routes (lighter app, Oracle Always Free VM, office PC
-  + Cloudflare Tunnel) were offered; the user has not chosen one.
-- `APP_PASSWORD` turns on the viewer gate; `cfg.setting()` reads Streamlit secrets, then the environment, then `.env`.
+- Memory: ~1.7 GB resting, ~2.3 GB peak (Fabric page). Render blueprint `render.yaml` uses the 4 GB plan (build: pip, npm
+  build, analyst DB; start: `uvicorn api.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers`; health
+  `/api/health`). Free 512 MB tiers cannot run it. Keep one worker (the data is shared in memory).
+- `cfg.setting()` reads the environment (which `.env` feeds locally). Set `APP_PASSWORD` on every hosted copy.
 
 ## Rules for working here
 
@@ -188,6 +177,8 @@ loaded). Streamlit (`app.py`) stays unchanged as the fallback and the parity ref
 - Before and after any change to readers or rules, diff the affected store against the committed version
   (`git show HEAD:data/store/x.parquet > tmp`) and confirm only the intended rows moved.
 - Commit or push only when the user asks; normally give them the `git add -A / commit / push` commands to run.
+- Tests must never write to `data/`: point `cfg` paths at a temp folder (see tests/test_upload.py). Check data/ with
+  `git status -- data/` (content-level) rather than file times, which OneDrive and earlier sessions touch.
 - Bash tool heredocs mangle backslash escapes (`\b`, `\d`, `\n` in regexes). For patch scripts with regexes, write the
   script with the Write tool and run it from a file; after any scripted edit, check the file parses and grep the regexes.
 - Placeholders the business has not confirmed: `PRODUCTION_WEEKS`, `INBOUND_WEEKS`, `OUTSOURCE_LEAD_WEEKS`,

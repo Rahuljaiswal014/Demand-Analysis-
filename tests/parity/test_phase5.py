@@ -3,8 +3,8 @@
 Tables in Streamlit's page order (all tabs render at once): status, category · reorder list (if any SKU at risk) · not moving
 (if any) · ready vs virtual (relation, maker-dependent demand, stock not offered) · sourcing share, units by month · matching,
 classification, punctuation matches (if any), sheet SKUs without sales, on both sheets (if any), ranges on neither sheet, stock
-change (if two snapshots). Also the downloads, byte for byte against what app.py would write from the same frames, and
-every subheader, caption and message.
+change (if two snapshots). Also every subheader, caption and message. (The downloads were compared byte for byte with
+Streamlit's own files before Streamlit was removed.)
 """
 from __future__ import annotations
 
@@ -71,27 +71,3 @@ def test_outsource(client, combo):  # noqa: F811
     diffs += [f"subheader not in Streamlit: {t!r}" for t in subheaders if t not in g["subheaders"]]
     assert not diffs, "\n".join(diffs)
 
-
-@pytest.mark.parametrize("cats", [[], ["Bedsheet", "Cushion Cover"]])
-def test_outsource_downloads(client, cats):  # noqa: F811
-    """Streamlit's own download bytes (read from AppTest's media store) against the API's CSVs."""
-    import warnings
-
-    from streamlit.testing.v1 import AppTest
-
-    from .capture import APP
-    from .test_phase4_downloads import streamlit_files
-    warnings.filterwarnings("ignore")
-    at = AppTest.from_file(APP, default_timeout=2400)
-    at.query_params["page"] = "Outsourced stock"
-    at.run()
-    if cats:
-        next(w for w in at.sidebar.multiselect if w.label == "Category").set_value(cats)
-        at.run()
-    assert not at.exception
-    files = {name: data for _, name, data in streamlit_files(at)}
-    assert set(files) == {"outsource_reorder_list.csv", "outsource_stock.csv"}, files.keys()
-    params = {"category": cats} if cats else {}
-    for name, which in (("outsource_reorder_list.csv", "reorder"), ("outsource_stock.csv", "stock")):
-        r = client.get(f"/api/outsource/{which}.csv", params=params)
-        assert r.status_code == 200 and r.content == files[name], f"{name}: Streamlit {len(files[name]):,} bytes, API {len(r.content):,}"

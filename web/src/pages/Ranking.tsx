@@ -4,6 +4,7 @@ import { Caption, Card, SectionTitle } from "../components/Card";
 import { DataTable } from "../components/DataTable";
 import { NumberField, Select, usePageParam, Warning } from "../components/Controls";
 import { InfoBox, Loadable } from "../components/States";
+import { ClaudeBrief } from "../components/Claude";
 
 const ITEMS = ["SKU (aliases merged)", "SKU (raw, as in report)", "Design family", "Category"];
 const CONTEXTS = ["Month", "Week", "Date", "Season", "Temperature band", "Rain"];
@@ -70,6 +71,7 @@ export default function Ranking() {
                 <SectionTitle>When and where each item peaks</SectionTitle>
                 <DataTable table={d.peaks!} height={380} search />
                 <Caption>{d.peaks_caption}</Caption>
+                <ClaudeBrief id={d.brief_id} />
               </>
             )}
           </>

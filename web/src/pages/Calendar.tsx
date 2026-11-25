@@ -9,6 +9,7 @@ import { KeyPoints, MarkdownText } from "../components/KeyPoints";
 import { NumberField, Select, usePageParam } from "../components/Controls";
 import { InfoBox, Loadable } from "../components/States";
 import { Lines, type LinesData } from "../charts/Lines";
+import { ClaudeBrief } from "../components/Claude";
 
 interface Options { levels: string[]; regions: string[]; states: string[]; districts_by_state: Record<string, string[]> }
 interface CalendarData extends MaybeEmpty {
@@ -75,6 +76,7 @@ export default function Calendar() {
             <Card title="When each category runs hot or cold"><HeatTable heat={d.heat} /></Card>
             <Caption>{d.heat_caption}</Caption>
             <KeyPoints markdown={d.key_points} title="What to expect and when to order" />
+            <ClaudeBrief id={d.brief_id} />
           </>
         )}
       </Loadable>

@@ -6,6 +6,7 @@ import { KeyPoints } from "../components/KeyPoints";
 import { Segmented, usePageParam } from "../components/Controls";
 import { InfoBox, Loadable } from "../components/States";
 import { Lines, type LinesData } from "../charts/Lines";
+import { ClaudeBrief } from "../components/Claude";
 
 const DIMS = ["category", "region", "curtain_type", "curtain_length"] as const;
 const SCALES = ["Indexed (own average = 100)", "Units per week"] as const;
@@ -46,6 +47,7 @@ export default function Trends() {
             <SectionTitle>Detected demand events</SectionTitle>
             {d.events ? <DataTable table={d.events} height={360} /> : <InfoBox>No spikes or slumps in this selection.</InfoBox>}
             <KeyPoints markdown={d.key_points} />
+            <ClaudeBrief id={d.brief_id} />
           </>
         )}
       </Loadable>

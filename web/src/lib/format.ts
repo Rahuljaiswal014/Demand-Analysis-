@@ -56,3 +56,13 @@ export function dmy(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d} ${MONTHS[Number(m) - 1]} ${y}`;
 }
+
+/** Save text as a file in the browser (a generated download; nothing leaves the computer). */
+export function downloadText(text: string, filename: string, type = "text/markdown") {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

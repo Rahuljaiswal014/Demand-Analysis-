@@ -50,6 +50,10 @@ def climate(store, filt: tuple, dim: str) -> dict:
         "explorer_states": list(A.state_table(d_all).index[:20]),
         "explorer_groups": list(big.sort_values(ascending=False).index),
         "key_points": INS.climate(dd, ws, dim),
+        "_brief": {"key": "climate",
+                   "tables": {"seasonal index by month": A.seasonal_profile(dd, dim), "index by season": A.season_index(dd, dim), "weather sensitivity": ws,
+                              "demand index by temperature band": tr},
+                   "focus": "Explain how season and weather affect each group, which effects are trustworthy, and what that implies for inventory timing by region."},
     }
 
 

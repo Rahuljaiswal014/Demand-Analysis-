@@ -40,4 +40,6 @@ def trends(store, filt: tuple, dim: str, indexed: bool) -> dict:
         "direction": to_table(tr.reset_index(), {"growth_pct_per_week": "% / week"}, {"growth_pct_per_week": "signed1"}).model_dump(),
         "events": None if ev.empty else to_table(ev).model_dump(),
         "key_points": INS.trends(D, dim),
+        "_brief": {"key": "trends", "tables": {"weekly units": wk.tail(16), "recent direction": tr, "events": ev, "weekday index": wd.to_frame("index")},
+                   "focus": "Explain what is rising, what is falling, and whether the moves look seasonal, event-driven or structural."},
     }

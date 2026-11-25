@@ -101,7 +101,13 @@ def summary(store, filt: tuple, mk: tuple) -> dict:
     from .monthly import ALL_MONTHS, months
     return {"empty": False, "marketplaces": list(store.marketplaces), "picked": list(mk), "metrics": [m.model_dump() for m in metrics],
             "caption": caption, "key_points": INS.fabric(b["dm"], fabric_requirement(store, filt, 12, mk), cov), "tabs": tabs,
-            "months": [ALL_MONTHS] + months(store, filt[2:])[::-1]}
+            "months": [ALL_MONTHS] + months(store, filt[2:])[::-1],
+            "_brief": {"key": "fabric",
+                       "tables": {"12-week fabric requirement": fabric_requirement(store, filt, 12, mk).head(25), "top fabric codes": FB.by_fabric(b["dm"]).head(20),
+                                  "metres by fabric type": FB.by_fabric(b["dm"], "fabric_type"), "coverage": cov}
+                                 | ({"metres by marketplace": known.groupby("marketplace")["metres"].sum().round(0).to_frame()} if len(mk) > 1 else {}),
+                       "focus": ("Explain the fabric consumption picture: which fabrics matter most, what is rising or falling, what to buy for the next 12 weeks, "
+                                 "and how much of the picture is missing because products are not in the sheet.")}}
 
 
 # ------------------------------------------------------------------ By fabric code

@@ -6,6 +6,7 @@ import { HeatTable, type Heat } from "../components/HeatTable";
 import { KeyPoints, MarkdownText } from "../components/KeyPoints";
 import { Segmented, Select, usePageParam } from "../components/Controls";
 import { InfoBox, Loadable } from "../components/States";
+import { ClaudeBrief } from "../components/Claude";
 
 const DIMS = ["category", "curtain_type", "curtain_length"] as const;
 const pretty = (s: string) => s.replace("_", " ").replace(/^./, (c) => c.toUpperCase());
@@ -52,6 +53,7 @@ export default function Geography() {
           <HeatTable heat={d.index_heat} />
           <Caption>{d.index_caption}</Caption>
           <KeyPoints markdown={d.key_points} />
+          <ClaudeBrief id={d.brief_id} />
         </div>
       )}
     </Loadable>

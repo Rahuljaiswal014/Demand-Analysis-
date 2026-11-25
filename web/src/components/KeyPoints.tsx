@@ -1,4 +1,8 @@
 import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+// GitHub-style markdown (tables, strikethrough), as Streamlit's st.markdown renders it: Claude's plans are built around a table.
+const PLUGINS = [remarkGfm];
 
 /** The rule-based read-out (demand/insights.py). Markdown is rendered without raw HTML. */
 export function KeyPoints({ markdown, title = "Key points" }: { markdown?: string | null; title?: string }) {
@@ -8,7 +12,7 @@ export function KeyPoints({ markdown, title = "Key points" }: { markdown?: strin
       <div className="text-[0.95rem] font-semibold">{title}</div>
       <div className="text-[0.78rem] text-muted">computed from the figures on this page, no AI</div>
       <div className="prose-hm mt-1 text-[0.9rem]">
-        <Markdown>{markdown}</Markdown>
+        <Markdown remarkPlugins={PLUGINS}>{markdown}</Markdown>
       </div>
     </section>
   );
@@ -17,7 +21,7 @@ export function KeyPoints({ markdown, title = "Key points" }: { markdown?: strin
 export function MarkdownText({ text }: { text: string }) {
   return (
     <div className="prose-hm">
-      <Markdown>{text}</Markdown>
+      <Markdown remarkPlugins={PLUGINS}>{text}</Markdown>
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
+import { useQueryClient } from "@tanstack/react-query";
+import { apiPost } from "../api/client";
+import { useAuth } from "./AuthGate";
 import { useMeta } from "../api/hooks";
 import { FilterBar } from "../components/FilterBar";
 import { ErrorBox, Spinner } from "../components/States";
@@ -50,6 +53,16 @@ function Chevron({ left }: { left: boolean }) {
 export function Layout() {
   const meta = useMeta();
   const [collapsed, toggleSidebar] = useSidebar();
+  const auth = useAuth();
+  const qc = useQueryClient();
+  const signOut = async () => {
+    try {
+      await apiPost("/auth/logout");
+    } finally {
+      qc.clear();
+      qc.invalidateQueries({ queryKey: ["auth"] });
+    }
+  };
   const { mode, toggle } = useTheme();
   const { pathname, search } = useLocation();
   const current = PAGES.find((p) => pathname === `/${p.slug}`);
@@ -93,7 +106,12 @@ export function Layout() {
             </div>
           ))}
         </nav>
-        <div className="border-t border-line px-5 py-3 text-[0.72rem] leading-snug text-muted">{meta.data?.data_caption}</div>
+        <div className="border-t border-line px-5 py-3 text-[0.72rem] leading-snug text-muted">
+          {meta.data?.data_caption}
+          {auth.data?.required && (
+            <button type="button" onClick={signOut} className="mt-2 block text-[0.76rem] text-accent hover:underline">Sign out</button>
+          )}
+        </div>
       </aside>
       )}
 

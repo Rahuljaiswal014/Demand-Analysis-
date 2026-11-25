@@ -1,90 +1,68 @@
-# HomeMonde Demand Analysis
+# HomeMonde Demand Intelligence
 
 Analyses historical and continuously updated Amazon.in sales to answer: **which** products sell, **where**,
-**when** demand rises or falls, how **season and weather** move it, and which **lifecycle stage** each product is in.
+**when** demand rises or falls, how **season and weather** move it, and which **lifecycle stage** each product is in;
+plus fabric consumption across every marketplace, outsourced stock, monthly reports and a Claude analyst.
+
+The app is a web page (`web/`, React) served by a Python backend (`api/`, FastAPI) that reads the cleaned data in
+`data/store/` with the analysis code in `demand/`.
 
 ## Run it
+
+Double-click **`run_dashboard.bat`**. It builds the web pages the first time (needs Node.js), starts the app and opens
+http://127.0.0.1:8600 in the browser. Keep its window open while you use the tool; close it to stop.
+
+From a terminal:
 
 ```bash
 pip install -r requirements.txt
 python -m demand.ingest          # reads new report files, rebuilds the store, fetches missing weather
-streamlit run app.py             # dashboard at http://localhost:8501
+python -m api                    # the app at http://127.0.0.1:8600 (API docs at /api/docs)
 ```
 
-## The new app (React + FastAPI, in migration)
+While changing the web pages: `cd web && npm install && npm run dev` gives a live-reloading copy at http://127.0.0.1:5173
+(it talks to `python -m api`). `npm run build` writes `web/dist/`, which `python -m api` serves.
 
-The dashboard is being moved from Streamlit to a standalone React frontend (`web/`) with a FastAPI backend (`api/`); the plan
-and its progress are in `docs/react-migration-plan.md`. Both apps read the same data and run side by side until every page
-has moved; pages not yet moved link to their Streamlit version.
-
-```bash
-run_app.bat                      # builds the web app the first time, then serves it at http://127.0.0.1:8600
-# or, while developing:
-python -m api                    # backend at http://127.0.0.1:8600 (API docs at /api/docs)
-cd web && npm install && npm run dev   # frontend with live reload at http://127.0.0.1:5173
-```
-
-The new app has no login yet, so it listens on this computer only. It does not use Streamlit (`api/requirements.txt`).
-
-Moved so far, each checked figure for figure against the Streamlit version: Overview, Data, Products, Geography, Trends,
-Season & climate, Lifecycle, Most & least ordered, Demand calendar, Forecast & suggestions, Future years (ML) and Fabric
-consumption, Outsourced stock and Monthly reports (all tabs and downloads, incl. the Excel workbook). Still in Streamlit: AI suggestions, AI analyst and
-uploading new files on the Data page.
-
-## Monthly reports and downloads
-
-Page **Monthly reports** (and the **By month** tab of *Fabric consumption*) works month by month instead of by the sidebar
-period: pick a month, or *All months*, and the page shows that month's units, revenue, orders, products and metres of fabric,
-the fabric consumption by fabric code and by SKU, and the fabric code × month grid. The download centre previews any
-dataset for the month and hands it out as CSV: order lines, sales by SKU / SKU and state / category / state / district / region,
-daily units, fabric by code and by SKU, the code × month grid, products sold, and the latest outsourced stock snapshot. One
-button downloads an Excel workbook with every dataset on its own sheet (`homemonde_2026-09.xlsx`); the all-months workbook
-leaves out the order lines, which are several hundred thousand rows. Sidebar place, category and sourcing filters apply.
-
-## Use it on a phone
-
-The same app has a compact phone layout. A phone-width browser switches to it by itself on the first visit
-(`demand/screen_probe`, a tiny component that reports the screen width); the address `…/?view=phone` opens it directly and
-`…/?view=desktop` forces the full dashboard on any screen. The phone view is one scrolling page: period and category pickers,
-the four headline figures, the daily trend, the key points, then fold-out sections for top sellers, rising and falling SKUs,
-regions and states, outsourced stock alerts, the 12-week fabric requirement, the 12-week forecast, a one-question analyst box
-and a share card. The share card (also on the desktop **Data** page) shows a QR code of the phone link and the
-*Add to Home Screen* steps for Android and iPhone, which give the dashboard its own icon that opens full-screen like an app.
+On this computer the app listens on 127.0.0.1 only and opens without a password. Set `APP_PASSWORD` in `.env` (see
+`.env.example`) to make it ask for one; every hosted copy should.
 
 ## Deploy it on Render
 
 The repository deploys to [Render](https://render.com) as it stands: `render.yaml` in the root describes the service
-and `.python-version` pins Python 3.12 (the version the pinned `requirements.txt` was tested on). Nothing in the app,
-its layout or its data is different from the local copy; the same committed `data/` folder is what the hosted app reads.
+and `.python-version` pins Python 3.12 (the version the pinned `requirements.txt` was tested on). The cleaned store in
+`data/store/` (parquet files) and the source workbooks in `data/raw/` are committed, so the hosted app reads the same data.
+The analyst database (`data/store/analyst.duckdb`) is not (over GitHub's 100 MB file limit): the build rebuilds it.
 
 **Deploy once.** Render dashboard → **New** → **Blueprint** → connect the GitHub account and pick
-`Rahuljaiswal014/Demand-Analysis-` (keep it private). Render reads `render.yaml` and asks for the two secrets before it
+`Rahuljaiswal014/Demand-Analysis-` (keep it private). Render reads `render.yaml` and asks for the secrets before it
 builds:
 
 | Variable | Value |
 | --- | --- |
-| `APP_PASSWORD` | every visitor is asked for it once per browser session; recommended, the dashboard holds sales data |
+| `APP_PASSWORD` | every visitor signs in with it once per browser session. **Set it**: the dashboard holds sales data |
 | `ANTHROPIC_API_KEY` | only if the Claude features should work on the hosted copy (pay-as-you-go API credit); leave blank otherwise |
+| `SESSION_SECRET` | generated by Render; signs the sign-in cookie so a redeploy does not sign everyone out |
 
-Both can be changed later under the service's **Environment** tab (`demand/config.py` reads them from the environment,
-the same names as in `.env`). The first build installs the requirements and takes a few minutes; after that the app is at
-`https://homemonde-demand.onrender.com` (or whatever name Render settles on). Every push to `main` redeploys it.
+They can be changed later under the service's **Environment** tab (`demand/config.py` reads them from the environment, the
+same names as in `.env`). The first build takes a few minutes; after that the app is at `https://homemonde-demand.onrender.com`
+(or whatever name Render settles on). Every push to `main` redeploys it.
 
 What `render.yaml` sets, in case the service is created by hand from **New → Web Service** instead:
 
 | Setting | Value |
 | --- | --- |
-| Runtime | Python; version from `.python-version` (3.12) |
+| Runtime | Python; version from `.python-version` (3.12); Node `22.12.0` (`NODE_VERSION`) to build the web pages |
 | Region | Singapore (closest to India) |
-| Build command | `pip install -r requirements.txt` |
-| Start command | `streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true` |
-| Health check path | `/_stcore/health` |
-| Plan | `2c-4g` (4 GB memory, legacy name "Pro"); see below |
-| Environment | `APP_PASSWORD`, `ANTHROPIC_API_KEY`, `AI_BACKEND=api`, `PYTHONUNBUFFERED=1` |
+| Build command | `pip install -r requirements.txt && cd web && npm ci && npm run build && cd .. && python -c "from demand import ai; ai.ensure_database()"` |
+| Start command | `uvicorn api.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips="*"` |
+| Health check path | `/api/health` |
+| Plan | `2c-4g` (4 GB memory); see below |
+| Environment | `APP_PASSWORD`, `SESSION_SECRET`, `ANTHROPIC_API_KEY`, `AI_BACKEND=api`, `NODE_VERSION=22.12.0`, `PYTHONUNBUFFERED=1` |
 
-**Which plan.** Memory is what decides it. Measured with every page loaded in turn: 1.7 GB resting, 2.3 GB at the
-highest moment (the Fabric consumption page). Render restarts a service that goes over its plan's memory, so the plan must
-hold the peak:
+Keep `--workers 1`: the data tables are large and shared between requests; a second worker would double the memory.
+
+**Which plan.** Memory is what decides it: about 1.7 GB resting and 2.3 GB at the highest moment (the Fabric consumption
+page). Render restarts a service that goes over its plan's memory, so the plan must hold the peak:
 
 | Plan | Memory | Fits? |
 | --- | --- | --- |
@@ -92,72 +70,25 @@ hold the peak:
 | `1c-2g` ("Standard") | 2 GB | below the measured peak; expect restarts on the heaviest pages |
 | `2c-4g` ("Pro") | 4 GB | yes, with room for two or three people at once |
 
-Render's instance pricing is on [render.com/pricing](https://render.com/pricing). To try a smaller plan anyway, change
-`plan:` in `render.yaml` and push, or change it under the service's **Settings**; if the log shows the service being
-killed and restarted, that is the memory limit.
-
-**Refresh the data.** Same routine as below for Community Cloud: ingest locally, commit `data/store` and `data/raw`, push;
-the build step rebuilds the analyst database for the new data. Render's disk is wiped on every deploy and restart, so an upload on the hosted
-**Data** page lasts only until then; the push is what makes it permanent.
-
-**Reading the logs.** The service's **Logs** tab shows Streamlit's output live. "Out of memory" or an unexpected restart
-means the plan is too small for the page that was open; a build failure almost always means a requirement failed to
-install, and the line above the failure names it.
-
-## Deploy it on Streamlit Community Cloud
-
-The repository deploys as it stands, with the same dataset the local dashboard reads: the cleaned store in
-`data/store/` (parquet files) and the source workbooks in `data/raw/` are committed. The analyst database
-(`data/store/analyst.duckdb`) is not: it is over GitHub's 100 MB file limit and is rebuilt from the parquet files.
-Working copies of the workbooks in the project root are not (see `.gitignore`), so nothing is stored twice.
-
-**Deploy once.** In the [Community Cloud workspace](https://share.streamlit.io) → **Create app** → **Yup, I have an app**:
-
-| Setting | Value |
-| --- | --- |
-| Repository | `Rahuljaiswal014/Demand-Analysis-` (keep it **private**: it holds sales data; a private repository makes a private app) |
-| Branch | `main` |
-| Main file path | `app.py` |
-| Python version (Advanced settings) | `3.12`: `requirements.txt` is pinned to versions with 3.12 Linux wheels, and the app has been run on 3.12 against those pins |
-| Secrets (Advanced settings) | paste from `.streamlit/secrets.example.toml`; at least `APP_PASSWORD` |
-
-Secrets are read from Streamlit's secrets store when hosted and from `.env` when the app runs locally:
-
-```toml
-APP_PASSWORD = "..."            # every visitor is asked for it once per browser session; recommended, the dashboard holds sales data
-ANTHROPIC_API_KEY = "sk-ant-..."  # only if the Claude features should work on the hosted copy (pay-as-you-go API credit)
-```
-
-`AI_BACKEND` can be set the same way; `auto` on a server resolves to the API, since the `claude` CLI is not installed there.
-The **Data** page shows which route is active and whether the key was found. Viewers: the free tier allows one private
-app; share it by inviting e-mail addresses from the app's **Share** menu. The app sleeps after 12 hours without visitors
-and any viewer can wake it.
+Render's instance pricing is on [render.com/pricing](https://render.com/pricing).
 
 **Refresh the data.** The hosted app reads only what is in git, so a new month goes in locally and is pushed:
 
 ```bash
 python -m demand.ingest            # new All Orders report in data/raw/, updated fabric or outsource sheet
-python -m demand.sql "SELECT 1"    # rebuilds the local data/store/analyst.duckdb for the new data (not committed)
 git add data/store data/raw
 git commit -m "Data to <month>"
-git push                           # Community Cloud redeploys from main within a minute or two
+git push                           # Render redeploys from main and rebuilds the analyst database
 ```
 
-An upload on the hosted **Data** page works, but lasts only until the app next restarts; the push is what makes it permanent.
-The analyst database is not in git (it passed GitHub's 100 MB file limit in November 2026). It carries a signature of the parquet
-files it was built from and is rebuilt whenever it is missing or out of date: on Render at build, on Community Cloud on the
-first AI analyst question after a deploy, which then takes about a minute longer.
+An upload on the hosted **Data** page works, but Render's disk is wiped on every deploy and restart, so it lasts only until
+then; the push is what makes it permanent.
 
-**Resources.** Community Cloud gives an app 2.7 GB of memory. The base tables are held once per server
-(`st.cache_resource` in `app.py`; every page reads them without copying) and each run starts by releasing the previous run's
-memory. Measured on Python 3.12 with the pinned requirements, loading every page in turn from fresh browser sessions: 0.6 GB
-after the first page, 1.7 GB resting after sixteen page loads, 2.3 GB at the highest moment (the Fabric consumption page is the
-heaviest, about 0.5 GB on top of the rest). That fits one or two people using it at the same time; if the app ever shows
-"over its resource limits", reboot it from **Manage app** and check in the logs which page was open.
+**Reading the logs.** The service's **Logs** tab shows the app's output live. "Out of memory" or an unexpected restart
+means the plan is too small for the page that was open; a build failure almost always means a requirement failed to
+install, and the line above the failure names it.
 
-Two things that make a deploy answer 404, both already handled here: the entry point above must be exactly
-`app.py` in the repository root, and `.streamlit/config.toml` must not pin `server.address` to `localhost`,
-which would stop the server from answering anything but this machine.
+## What the tool reads and shows
 
 **Claude features, two routes** (`AI_BACKEND` in `.env`: `auto` (default), `claude_code`, or `api`):
 
@@ -290,9 +221,9 @@ rule-based, free, instant, no AI. Everything else in the tool works with no key 
 
 ## Light / dark mode
 
-The ⋮ menu (top right) has **System / Light / Dark** at the top. Both themes are defined in `.streamlit/config.toml`
-(`[theme.light]`, `[theme.dark]`), the page styling follows the choice instantly, and the charts pick up the matching palette on
-the next rerun (any click, or press **R**). The choice is remembered per browser.
+The **Dark mode** / **Light mode** button at the top right switches the whole app, charts included. The choice is
+remembered in this browser; the first visit follows the computer's own setting. The sidebar hides with the arrow at its top
+(or **Ctrl+B**) to give the tables and charts the full width.
 
 ## Monthly update
 
@@ -387,12 +318,13 @@ Not in the report, so not in the tool yet: **customer returns** (figures are gro
 
 Claude (`claude-opus-5`) gets a read-only, in-memory DuckDB copy of the store (file and network access disabled)
 and one tool, `run_sql`. It answers questions by querying, and the chat shows every query it ran. The page-level
-"Explain" buttons send the tables already on screen for a narrative read-out.
+"✨ Go deeper with Claude" buttons send the tables behind the page view on screen for a narrative read-out.
 
 ## Layout
 
 ```
-app.py                  Streamlit dashboard
+api/                    FastAPI backend: loads the store once, one service per page, Claude jobs, uploads, sign-in
+web/                    React web app (Vite, TypeScript); `npm run build` -> web/dist, served by the backend
 demand/ingest.py        report files -> data/store/orders.parquet + products.parquet
 demand/geo.py           state normalisation, regions, weather coordinates
 demand/weather.py       Open-Meteo daily weather per state -> weather.parquet
@@ -402,7 +334,7 @@ demand/predict.py       ML long-range prediction by region / category / month, v
 demand/ai.py            Claude analyst (API or Claude Code backend)
 demand/sql.py           the one read-only query command the Claude Code backend may run
 demand/insights.py      rule-based key points and action list (no AI)
-demand/plays.py         evidence tables and goals for the five AI suggestion plans
+demand/plays.py         evidence tables and goals for the AI suggestion plans
 demand/fabric.py        fabric sheet loader, product join, metres consumed, fabric requirement
 demand/sourcing.py      outsource sheet loader, SKU mapping, in-house / outsourced classification, stock cover and reorder
 demand/marketplace.py   other marketplaces' sales exports + Master SKU sheet -> marketplace.parquet, join to products for fabric by marketplace

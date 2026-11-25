@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { filterParams, useFilters } from "../api/filters";
+import { useJob } from "../components/Claude";
 import type { Metric, Table } from "../api/hooks";
 import { usePage, type MaybeEmpty } from "../api/usePage";
 import { Caption, Card, SectionTitle } from "../components/Card";
@@ -87,7 +89,7 @@ function Body({ d, level }: { d: ForecastData; level: string }) {
       <SectionTitle>Suggested actions</SectionTitle>
       <KeyPoints markdown={d.actions} title="Action list" />
       <Caption>{d.actions_caption}</Caption>
-      <InfoBox>The Claude 12-week plan comes to this app with the other AI features (migration phase 7).</InfoBox>
+      <ForecastPlan />
     </>
   );
 }
@@ -107,5 +109,22 @@ function Backtest({ level, note }: { level: string; note: string }) {
         <MarkdownText text={note} />
       </div>
     </details>
+  );
+}
+
+/** "Ask Claude for a 12-week plan" (app.py): Claude reads the forecast, lifecycle, regional over-index and climate sensitivity. */
+function ForecastPlan() {
+  const { filters } = useFilters();
+  const { job, run, running, error } = useJob<{ text: string }>();
+  return (
+    <div className="space-y-2">
+      <button type="button" disabled={running} onClick={() => run("/forecast/plan", filterParams(filters))}
+        className="rounded-md bg-accent px-3.5 py-1.5 text-[0.86rem] font-medium text-white hover:opacity-90 disabled:opacity-60">
+        ✨ Ask Claude for a 12-week plan
+      </button>
+      {running && <Spinner label={`Claude is drafting the plan … ${job ? Math.round(job.seconds) : 0} s`} />}
+      {error && <InfoBox>⚠️ {error}</InfoBox>}
+      {job?.status === "done" && job.result && <div className="rounded-xl border border-line bg-panel p-4 text-[0.9rem]"><MarkdownText text={job.result.text} /></div>}
+    </div>
   );
 }

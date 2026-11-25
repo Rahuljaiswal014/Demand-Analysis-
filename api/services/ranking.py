@@ -48,4 +48,7 @@ def ranking(store, filt: tuple, level: str, ctx: str, scope_label: str, rank_by:
         "extremes_caption": EX_CAPTION,
         "cells": cells, "cell": pick, "most": side("Most"), "least": side("Least"),
         "peaks": to_table(with_title(store, pk, item)).model_dump(), "peaks_caption": PEAK_CAPTION,
+        "_brief": {"key": "ranks", "tables": {"winner and laggard per cell": ex.tail(60), "item peaks (top 40)": pk.head(40)},
+                   "focus": f"Explain which {level} are most and least ordered by {ctx.lower()}" + (f" within each {scope_label.lower()}" if scope else "") +
+                            ", what pattern that shows, and what to do about the laggards."},
     }

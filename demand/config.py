@@ -20,29 +20,9 @@ def _load_dotenv(path: Path) -> None:
 _load_dotenv(ROOT / ".env")                # holds ANTHROPIC_API_KEY; never committed (see .gitignore)
 
 
-def _cloud_secret(name: str) -> str | None:
-    """A setting from Streamlit's own secrets store, or None. Never raises: there is no secrets store when
-    the app runs locally, and reading one that does not exist is not an error.
-    Only consulted when Streamlit is already loaded (the Streamlit dashboard imports it first); the standalone app
-    (api/ + web/) never imports Streamlit."""
-    import sys
-    st = sys.modules.get("streamlit")
-    if st is None:
-        return None
-    try:
-        return st.secrets.get(name) or None
-    except Exception:
-        return None
-
-
 def setting(name: str, default: str = "") -> str:
-    """A setting from Streamlit's secrets (Community Cloud), else the environment (which .env feeds), else `default`.
-
-    Community Cloud keeps secrets in the app's dashboard and hands them to the app only through st.secrets,
-    never as environment variables, so os.environ on its own finds nothing once the app is deployed.
-    """
-    value = _cloud_secret(name) or os.environ.get(name) or ""
-    value = str(value).strip().strip('"').strip("'")
+    """A setting from the environment (which .env feeds on this computer; the service's Environment tab on a host), else `default`."""
+    value = str(os.environ.get(name) or "").strip().strip('"').strip("'")
     return value or default
 
 

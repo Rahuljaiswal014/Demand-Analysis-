@@ -78,7 +78,8 @@ body {
 .prose-hm li { margin: 0.2rem 0; line-height: 1.5; }
 .prose-hm strong { font-weight: 650; }
 .prose-hm code { font-size: 0.85em; background: var(--panel-2); padding: 0.05rem 0.3rem; border-radius: 4px; }
-.prose-hm table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.86rem; }
+.prose-hm table { border-collapse: collapse; margin: 0.5rem 0; font-size: 0.86rem; display: block; max-width: 100%; overflow-x: auto; }
+.prose-hm th { background: var(--panel-2); font-weight: 600; }
 .prose-hm th, .prose-hm td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; }
 .prose-hm h1, .prose-hm h2, .prose-hm h3 { font-weight: 650; margin: 0.8rem 0 0.3rem; font-size: 1rem; }
 

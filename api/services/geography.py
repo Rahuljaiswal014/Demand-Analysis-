@@ -54,4 +54,6 @@ def geography(store, filt: tuple, state: str | None, dim: str) -> dict:
         "districts": districts, "district_heat": district_heat, "district_heat_title": district_heat_title, "district_caption": DISTRICT_CAPTION,
         "index_heat": heat_payload(idx.loc[stt.index.intersection(idx.index)], mid=100), "index_caption": INDEX_CAPTION,
         "key_points": INS.geography(D),
+        "_brief": {"key": "geo", "tables": {"state table": stt.head(20), f"{dim} index by state": idx},
+                   "focus": "Explain the geographic pattern of demand and where to focus inventory placement and ads."},
     }

@@ -12,6 +12,7 @@ import { InfoBox, Loadable, Spinner } from "../components/States";
 import { EChart } from "../charts/EChart";
 import { useTheme } from "../lib/theme";
 import { fmtInt } from "../lib/format";
+import { ClaudeBrief } from "../components/Claude";
 
 interface MlData extends MaybeEmpty {
   growth_help: string;
@@ -99,6 +100,7 @@ function Body({ d, csv }: { d: MlData; csv: string }) {
       <Validation note={d.validation_note} />
       <SectionTitle>Written outlook</SectionTitle>
       <Card><MarkdownText text={d.outlook} /></Card>
+      <ClaudeBrief id={d.brief_id} />
       <InfoBox>"Go deeper with Claude" comes to this app with the other AI features (migration phase 7).</InfoBox>
     </>
   );

@@ -178,7 +178,14 @@ def page(store, filt: tuple) -> dict:
     }
     return {"empty": False, "metrics": [m.model_dump() for m in metrics], "caption": caption,
             "key_points": INS.outsource(sc, share, cfg.OUTSOURCE_LEAD_WEEKS),
-            "health": health, "reorder": reorder, "idle": idle, "ready_virtual": ready_virtual, "sourcing": sourcing, "mapping": mapping}
+            "health": health, "reorder": reorder, "idle": idle, "ready_virtual": ready_virtual, "sourcing": sourcing, "mapping": mapping,
+            "_brief": {"key": "outsource",
+                       "tables": {"stock by status": SRC.status_summary(sc), "stock by category": SRC.by_category(sc),
+                                  "at-risk SKUs (top 25 by forecast)": at_risk.sort_values("fc_12w_festive", ascending=False)[SHOW[:-1]].head(25).astype({"status": str}),
+                                  "overstock and idle (top 20 by stock)": slow.sort_values("available", ascending=False)[SHOW[:-1]].head(20).astype({"status": str}),
+                                  "units by category and sourcing": share},
+                       "focus": ("Explain the outsourced stock position: what will run out and when, what is over-bought, what to reorder first, and how much of "
+                                 "the conclusion rests on the forecast and on the reading of 'virtual quantity'.")}}
 
 
 def reorder_csv(store, cats: tuple) -> pd.DataFrame:

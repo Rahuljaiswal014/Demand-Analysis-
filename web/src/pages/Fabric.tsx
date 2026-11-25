@@ -14,6 +14,7 @@ import { Segmented, Select, Slider, Tabs, usePageParam } from "../components/Con
 import { InfoBox, Loadable } from "../components/States";
 import { Lines, type LinesData } from "../charts/Lines";
 import { fmtInt } from "../lib/format";
+import { ClaudeBrief } from "../components/Claude";
 
 // Fabric consumption (app.py "Fabric consumption"): metres of each fabric code on every marketplace picked. Sales pages stay
 // Amazon.in; this page also counts Flipkart, Myntra, the website, Ajio and Blinkit.
@@ -75,6 +76,7 @@ export default function Fabric() {
               <KpiRow metrics={d.metrics} />
               <Caption><MarkdownText text={d.caption} /></Caption>
               <KeyPoints markdown={d.key_points} />
+              <ClaudeBrief id={d.brief_id} />
               <Tabs tabs={d.tabs} value={d.tabs.includes(tab) ? tab : d.tabs[0]} onChange={(t) => setTab(t === "By fabric code" ? null : t)} />
               <TabBody tab={d.tabs.includes(tab) ? tab : d.tabs[0]} mk={mk} s={d} />
             </>
@@ -106,7 +108,7 @@ function SearchBox({ label, value, onChange, placeholder, width = 220 }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string; width?: number;
 }) {
   const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+  useEffect(() => { setV(value); }, [value]);
   useEffect(() => {
     if (v === value) return;
     const t = setTimeout(() => onChange(v), 450);

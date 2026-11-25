@@ -82,7 +82,7 @@ export function Slider({ label, value, min, max, step = 1, onChange, width = 260
   label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; width?: number; help?: string; suffix?: string;
 }) {
   const [live, setLive] = useState(value);
-  useEffect(() => setLive(value), [value]);
+  useEffect(() => { setLive(value); }, [value]);
   const commit = () => live !== value && onChange(live);
   return (
     <div style={{ width }}>

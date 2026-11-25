@@ -6,6 +6,7 @@ import { KeyPoints, MarkdownText } from "../components/KeyPoints";
 import { Segmented, Select, usePageParam } from "../components/Controls";
 import { InfoBox, Loadable, Spinner } from "../components/States";
 import { Lines, type LinesData } from "../charts/Lines";
+import { ClaudeBrief } from "../components/Claude";
 
 const STAGES = ["Launch", "Growth", "Mature", "Decline", "Dormant", "Sporadic"] as const;
 
@@ -35,6 +36,7 @@ export default function Lifecycle() {
           <DataTable table={d.rows} height={360} search pinFirst />
           {d.curve_options.length > 0 && <Curve options={d.curve_options} />}
           <KeyPoints markdown={d.key_points} />
+          <ClaudeBrief id={d.brief_id} />
         </div>
       )}
     </Loadable>

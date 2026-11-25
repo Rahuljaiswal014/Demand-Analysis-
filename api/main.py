@@ -14,7 +14,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .routers import fabric, meta, pages
+from . import auth
+from .routers import ai, fabric, meta, pages
+from .routers import auth as auth_routes
 from .store import holder
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -35,11 +37,18 @@ def create_app() -> FastAPI:
     app = FastAPI(title="HomeMonde Demand Intelligence API", version="0.1.0", lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
-    app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+    app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-HM-Client"],
                        allow_credentials=False)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
+        # actions (Claude calls, uploads, ingest) must come from this app's own pages: a custom header cannot be sent cross-site
+        # without a CORS preflight, which only the dev origins pass, so another website cannot trigger them in the user's browser
+        if request.method == "POST" and request.url.path.startswith("/api/") and request.headers.get("x-hm-client") != "web":
+            return JSONResponse(status_code=403, content={"detail": "Requests must come from the HomeMonde app."})
+        # viewer gate (APP_PASSWORD): data and actions need the session cookie; the pages themselves hold no data
+        if not auth.allowed(request.url.path, request.cookies.get(auth.COOKIE)):
+            return JSONResponse(status_code=401, content={"detail": "Sign in to see the data."})
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -55,9 +64,11 @@ def create_app() -> FastAPI:
         log.exception("unhandled error on %s", request.url.path)
         return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server. The details are in the server log."})
 
+    app.include_router(auth_routes.router)
     app.include_router(meta.router)
     app.include_router(pages.router)
     app.include_router(fabric.router)
+    app.include_router(ai.router)
 
     # the built frontend (npm run build) is served from the same origin, so no CORS is needed outside development
     if WEB_DIST.exists():

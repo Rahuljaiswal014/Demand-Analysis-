@@ -11,6 +11,7 @@ from fastapi.responses import Response
 
 from ..deps import ready_store
 from ..filters import Filters, filters_query
+from ..services import ai_page as AIP
 from ..services import fabric_page as FP
 from ..store import Store
 from ..tables import _safe_name, csv_response
@@ -35,7 +36,7 @@ MK = Query(None, max_length=200, description="Comma-separated marketplaces; abse
 
 @router.get("")
 def summary(mkts: str | None = MK, store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return FP.summary(store, *_ctx(store, f, mkts))
+    return AIP.public(FP.summary(store, *_ctx(store, f, mkts)))
 
 
 @router.get("/by-code")

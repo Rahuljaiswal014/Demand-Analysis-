@@ -1,11 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./app/App";
 import { ApiError } from "./api/client";
 import "./index.css";
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  // a 401 means the sign-in has lapsed (APP_PASSWORD set on the server): re-check, and the sign-in page appears
+  queryCache: new QueryCache({
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 401) queryClient.invalidateQueries({ queryKey: ["auth"] });
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 60_000,                       // the data changes only on ingest; results stay fresh while browsing

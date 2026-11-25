@@ -1,4 +1,4 @@
-"""Data page (app.py `elif page == "Data"`), read-only parts, moved verbatim. The upload and ingest part comes in phase 8;
+"""Data page (app.py `elif page == "Data"`), moved verbatim. Uploading and ingesting a new report is api/services/ingest_job.py;
 the phone share card is dropped by decision."""
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from ..cache import cached
 from ..schemas import Metric
 from ..tables import to_table
 from .shared import fabric_map
+from . import ingest_job as IJ
 
 RECON_CAPTION = ("'Units in sheet' is what a SUM of the quantity column gives in Excel for that month's sheet. The tool's demand figure is "
                  "lower only by the non-Amazon (MCF) rows; cancelled rows already carry quantity 0. Verified row-for-row against the workbook: "
@@ -126,4 +127,4 @@ def data_status(store) -> dict:
     return {"metrics": [m.model_dump() for m in metrics], "blocks": blocks, "files": files, "files_caption": FILES_CAPTION,
             "mapping": mapping, "mapping_caption": MAPPING_CAPTION, "not_in_master_note": nim_note, "not_in_master": nim,
             "reconciliation": recon, "reconciliation_caption": RECON_CAPTION, "lines_per_month": lines_t, "weather": weather,
-            "weather_missing": w.empty}
+            "weather_missing": w.empty, "upload_intro": IJ.INTRO}

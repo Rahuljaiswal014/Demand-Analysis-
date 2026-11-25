@@ -11,9 +11,11 @@ import { EChart } from "../charts/EChart";
 import { HBar } from "../charts/HBar";
 import { useTheme } from "../lib/theme";
 import { fmtInt } from "../lib/format";
+import { ClaudeBrief } from "../components/Claude";
 
 interface Series { labels: string[]; units: number[] }
 interface OverviewData {
+  brief_id?: string;
   empty: boolean;
   message?: string;
   metrics: Metric[];
@@ -88,6 +90,7 @@ function OverviewBody({ d }: { d: OverviewData }) {
         </Card>
       </div>
       <KeyPoints markdown={d.key_points} />
+      <ClaudeBrief id={d.brief_id} />
     </div>
   );
 }

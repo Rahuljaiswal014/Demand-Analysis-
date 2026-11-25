@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import pandas as pd
 
+from demand import analytics as A
 from demand import predict as ML
 
 from ..cache import cached
 from ..tables import to_table
 from .common import EMPTY, heat_payload
-from .shared import demand_for, ml_drivers, ml_predict, ml_validation
+from .shared import demand_for, lifecycle, ml_drivers, ml_predict, ml_validation
 
 REGIONS_CAPTION = ("Solid = actual, dotted = predicted. The model works from weather and the festival calendar, not from 'same month last year': "
                    "September 2025 held the opening of the festive sale, September 2026 will not (Diwali moves from 20 Oct to 8 Nov), "
@@ -89,6 +90,16 @@ def ml_page(store, filt: tuple, until: str, growth: int) -> dict:
         "drivers": {k: heat_payload(dr[k], mid=100) for k in ("temperature", "rain", "diwali")}, "driver_captions": DRIVER_CAPTIONS,
         "warning": WARNING, "validation_note": VALIDATION_NOTE,
         "outlook": ML.outlook_text(pred, hist, growth, weather_note),
+        "_brief": {"key": "outlook",
+                   "tables": {"predicted units by region and year": yu, "predicted units by region and month": pred_m.round(0),
+                              "predicted units by category and year": pred.assign(y=pred["month"].str[:4]).pivot_table(index="category", columns="y", values="units", aggfunc="sum").round(0),
+                              "actual units by region and month (history)": hist_m, "learned temperature response (index)": dr["temperature"],
+                              "learned Diwali response (index)": dr["diwali"], "lifecycle stage summary": A.stage_summary(lifecycle(store))},
+                   "focus": (f"Write the theoretical demand outlook for the coming years, region by region. Assumptions in force: underlying growth {growth:+d}% "
+                             f"a year, future weather = {weather_note} Festive uplift as seen in the two weeks before Diwali 2025. Explain the "
+                             "reasoning behind each region's seasonal shape (climate and festival timing, including Diwali moving from November 2026 to October "
+                             "in 2027 and 2028), what it means for production and inventory timing, and be explicit about which statements are well supported "
+                             f"and which are theoretical given only {d_all['month'].nunique()} months of history (no month has repeated yet).")},
     }
 
 

@@ -59,4 +59,7 @@ def overview(store, filt: tuple) -> dict:
         "by_category": {"labels": list(cat.index), "units": [float(v) for v in cat["units"]]},
         "by_region": {"labels": list(reg.index), "units": [float(v) for v in reg["units"]]},
         "key_points": INS.overview(D),
+        "_brief": {"key": "overview", "focus": "Give an executive read-out of demand for the selected period.",
+                   "tables": {"category summary": cat, "state summary (top 12)": A.state_table(D).head(12), "demand spikes and slumps": ev,
+                              "category seasonal index by month (100 = own average)": A.seasonal_profile(D)}},
     }

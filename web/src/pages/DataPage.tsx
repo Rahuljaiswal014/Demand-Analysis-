@@ -6,7 +6,7 @@ import { DataTable, DownloadLink } from "../components/DataTable";
 import { MarkdownText } from "../components/KeyPoints";
 import { KpiRow } from "../components/KpiCard";
 import { InfoBox, Loadable } from "../components/States";
-import { STREAMLIT_URL } from "../app/routes";
+import { Upload } from "../components/Upload";
 
 interface DataStatus {
   metrics: Metric[];
@@ -22,6 +22,7 @@ interface DataStatus {
   lines_per_month: Table;
   weather: string;
   weather_missing: boolean;
+  upload_intro: string;
 }
 
 export default function DataPage() {
@@ -71,11 +72,7 @@ function Body({ d }: { d: DataStatus }) {
       <Caption>{d.reconciliation_caption}</Caption>
 
       <SectionTitle>Add a new report</SectionTitle>
-      <InfoBox>
-        Uploading a new report moves to this app in migration phase 8. Until then use the Data page of the Streamlit dashboard
-        (<a className="text-accent underline" href={`${STREAMLIT_URL}/?page=Data`} target="_blank" rel="noreferrer">open it</a>), or drop the file
-        into <code>data/raw/</code> and run <code>python -m demand.ingest</code>; this app picks up the new data by itself.
-      </InfoBox>
+      <Upload intro={d.upload_intro} />
 
       <SectionTitle>Lines per month and source file</SectionTitle>
       <DataTable table={d.lines_per_month} height={600} pinFirst />

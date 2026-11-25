@@ -9,6 +9,7 @@ import { KpiRow } from "../components/KpiCard";
 import { Tabs, usePageParam } from "../components/Controls";
 import { InfoBox, Loadable } from "../components/States";
 import { Lines, type LinesData } from "../charts/Lines";
+import { ClaudeBrief } from "../components/Claude";
 
 // Outsourced stock (app.py "Outsourced stock"): finished goods bought in, measured against the product-level forecast.
 
@@ -46,6 +47,7 @@ export default function Outsource() {
           <KpiRow metrics={d.metrics} />
           <Caption><MarkdownText text={d.caption} /></Caption>
           <KeyPoints markdown={d.key_points} />
+          <ClaudeBrief id={d.brief_id} />
           <Tabs tabs={TABS} value={current} onChange={(t) => setTab(t === TABS[0] ? null : t)} />
           {current === "Stock health" && (
             <>
@@ -125,7 +127,6 @@ export default function Outsource() {
               {d.mapping.changes && <><SectionTitle>{d.mapping.changes_title}</SectionTitle><DataTable table={d.mapping.changes} height={300} search pinFirst /></>}
               <div><DownloadLink href={csv("stock")} label="Download the full stock table (CSV)" /></div>
               <Caption><MarkdownText text={d.mapping.caption} /></Caption>
-              <InfoBox>The Claude stock brief comes to this app with the other AI features (migration phase 7).</InfoBox>
             </>
           )}
         </div>

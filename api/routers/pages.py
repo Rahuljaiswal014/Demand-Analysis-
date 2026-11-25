@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from ..deps import ready_store
 from ..filters import Filters, filters_query
 from ..services import calendar_page, climate, data_page, forecast_page, geography, lifecycle_page, ml_page, overview, products, ranking, trends
+from ..services import ai_page as AIP
 from ..store import Store
 from ..tables import csv_response
 
@@ -29,7 +30,7 @@ Until = Literal["2027-12-31", "2028-12-31"]
 
 @router.get("/overview")
 def get_overview(store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return overview.overview(store, f.key(store))
+    return AIP.public(overview.overview(store, f.key(store)))
 
 
 @router.get("/products")
@@ -45,17 +46,17 @@ def get_product_drill(asin: str = Query(..., max_length=20), store: Store = Depe
 @router.get("/geography")
 def get_geography(state_pick: str | None = Query(None, max_length=80), compare: GeoDim = "category",
                   store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return geography.geography(store, f.key(store), state_pick, compare)
+    return AIP.public(geography.geography(store, f.key(store), state_pick, compare))
 
 
 @router.get("/trends")
 def get_trends(by: TrendDim = "category", indexed: bool = True, store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return trends.trends(store, f.key(store), by, indexed)
+    return AIP.public(trends.trends(store, f.key(store), by, indexed))
 
 
 @router.get("/climate")
 def get_climate(group: GeoDim = "category", store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return climate.climate(store, f.key(store), group)
+    return AIP.public(climate.climate(store, f.key(store), group))
 
 
 @router.get("/climate/explorer")
@@ -66,7 +67,7 @@ def get_climate_explorer(state_pick: str = Query(..., max_length=80), item: str 
 
 @router.get("/lifecycle")
 def get_lifecycle(stage: Stage = "Growth", store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return lifecycle_page.lifecycle_page(store, f.key(store), stage)
+    return AIP.public(lifecycle_page.lifecycle_page(store, f.key(store), stage))
 
 
 @router.get("/lifecycle/curve")
@@ -78,7 +79,7 @@ def get_lifecycle_curve(asin: str = Query(..., max_length=20), store: Store = De
 def get_ranking(item: ItemLevel = "SKU (aliases merged)", by: Context = "Month", within: Scope = "All India", rank_by: RankBy = "Units",
                 min_units: int | None = Query(None, ge=1, le=5000), n: int = Query(5, ge=1, le=25), cell: str | None = Query(None, max_length=200),
                 store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return ranking.ranking(store, f.key(store), item, by, within, rank_by, min_units, n, cell)
+    return AIP.public(ranking.ranking(store, f.key(store), item, by, within, rank_by, min_units, n, cell))
 
 
 @router.get("/calendar/options")
@@ -89,7 +90,7 @@ def get_calendar_options(store: Store = Depends(ready_store)) -> dict:
 @router.get("/calendar")
 def get_calendar(place_level: PlaceLevel = "All India", place: str | None = Query(None, max_length=120), show: Literal["Category", "SKU"] = "Category",
                  top: int = Query(5, ge=3, le=15), store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return calendar_page.calendar(store, f.key(store), place_level, place, show, top)
+    return AIP.public(calendar_page.calendar(store, f.key(store), place_level, place, show, top))
 
 
 @router.get("/forecast")
@@ -106,7 +107,7 @@ def get_backtest(level: ForecastLevel = "Total", store: Store = Depends(ready_st
 @router.get("/ml")
 def get_ml(until: Until = "2028-12-31", growth: int = Query(0, ge=-30, le=50, multiple_of=5),
            store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return ml_page.ml_page(store, f.key(store), until, growth)
+    return AIP.public(ml_page.ml_page(store, f.key(store), until, growth))
 
 
 @router.get("/ml/validation")
@@ -137,7 +138,7 @@ from ..services import outsource_page as OS  # noqa: E402
 
 @router.get("/outsource")
 def outsource(store: Store = Depends(ready_store), f: Filters = Depends(filters_query)) -> dict:
-    return OS.page(store, f.key(store))
+    return AIP.public(OS.page(store, f.key(store)))
 
 
 @router.get("/outsource/{which}.csv")
@@ -191,3 +192,41 @@ def monthly_workbook_xlsx(month: str | None = Query(None, max_length=20), store:
     filt, month = _month(store, f, month)
     return Response(MR.workbook(store, filt, month), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{_safe_name(f"homemonde_{month_tag(month)}.xlsx")}"'})
+
+
+# ------------------------------------------------------------------ Data page: upload and ingest (phase 8)
+from fastapi import File, UploadFile  # noqa: E402
+
+from ..jobs import jobs  # noqa: E402
+from ..services import ingest_job as IJ  # noqa: E402
+
+
+@router.post("/data/upload")
+async def data_upload(file: UploadFile = File(...)) -> dict:
+    """Save the report under data/raw and ingest it in a background job (one ingest at a time). Poll /api/jobs/{id}."""
+    import demand.config as cfg
+    try:
+        name = IJ.safe_name(file.filename or "")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    running = jobs.running("ingest")
+    if running:
+        raise HTTPException(status_code=409, detail="Another file is being ingested. Wait for it to finish, then upload again.")
+    cfg.RAW_DIR.mkdir(parents=True, exist_ok=True)
+    dest = cfg.RAW_DIR / name
+    tmp = dest.with_name(dest.name + ".uploading")
+    size = 0
+    with tmp.open("wb") as out:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > IJ.MAX_BYTES:
+                out.close()
+                tmp.unlink(missing_ok=True)
+                raise HTTPException(status_code=413, detail="That file is too large to be a sales report.")
+            out.write(chunk)
+    tmp.replace(dest)
+
+    def run(job):
+        job.progress.append(f"Saved {name} ({size / 1e6:,.1f} MB)")
+        return IJ.ingest_upload(dest, name, lambda m: job.progress.append(str(m)))
+    return jobs.start("ingest", run, exclusive=True).public()
