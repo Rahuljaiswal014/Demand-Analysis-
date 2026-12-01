@@ -1,5 +1,9 @@
 {
   "files": {
+    "Ajio Sales Report (Nov).csv": {
+      "size": 38536,
+      "mtime": 1796117333
+    },
     "Ajio Sales Report (Oct).xlsx": {
       "size": 37480,
       "mtime": 1794545350
@@ -8,9 +12,17 @@
       "size": 4066545,
       "mtime": 1795435785
     },
+    "Blinkit Sales Report (Nov).csv": {
+      "size": 1277412,
+      "mtime": 1796117335
+    },
     "Flipkart Sales Report (Apr-Sep 2026).csv": {
       "size": 30517988,
       "mtime": 1795434247
+    },
+    "Flipkart Sales Report (Nov).csv": {
+      "size": 542600,
+      "mtime": 1796117336
     },
     "Flipkart Sales Report (Oct).xlsx": {
       "size": 523312,
@@ -64,6 +76,10 @@
       "size": 3571177,
       "mtime": 1795410480
     },
+    "Myntra Sales Report (Nov).csv": {
+      "size": 3529948,
+      "mtime": 1796117336
+    },
     "Myntra Sales Report (Oct).csv": {
       "size": 7141849,
       "mtime": 1794545350
@@ -76,6 +92,10 @@
       "size": 7189478,
       "mtime": 1795434249
     },
+    "Website Orders (Nov 2026).csv": {
+      "size": 918320,
+      "mtime": 1796117336
+    },
     "Website Sales Report (Oct).csv": {
       "size": 2184172,
       "mtime": 1794636146
@@ -86,11 +106,19 @@
       "name": "Master SKU Sheet.xlsx"
     },
     "__items__": {
-      "size": 5264,
-      "mtime": 1795435824
+      "size": 5898,
+      "mtime": 1796117620
     }
   },
   "reports": {
+    "Ajio Sales Report (Nov).csv": {
+      "marketplace": "Ajio",
+      "format": "Ajio drop-ship orders",
+      "rows": 66,
+      "units": 103,
+      "from": "2026-11-01",
+      "to": "2026-11-30"
+    },
     "Ajio Sales Report (Oct).xlsx": {
       "marketplace": "Ajio",
       "format": "Ajio drop-ship orders",
@@ -107,6 +135,14 @@
       "from": "2026-03-01",
       "to": "2026-09-30"
     },
+    "Blinkit Sales Report (Nov).csv": {
+      "marketplace": "Blinkit",
+      "format": "Blinkit sales",
+      "rows": 3180,
+      "units": 3381,
+      "from": "2026-11-01",
+      "to": "2026-11-30"
+    },
     "Flipkart Sales Report (Apr-Sep 2026).csv": {
       "marketplace": "Flipkart",
       "format": "Flipkart GST sales report",
@@ -114,6 +150,14 @@
       "units": 47052,
       "from": "2026-03-30",
       "to": "2026-09-30"
+    },
+    "Flipkart Sales Report (Nov).csv": {
+      "marketplace": "Flipkart",
+      "format": "Flipkart earn more report",
+      "rows": 3867,
+      "units": 5114,
+      "from": "2026-11-01",
+      "to": "2026-11-29"
     },
     "Flipkart Sales Report (Oct).xlsx": {
       "marketplace": "Flipkart",
@@ -219,6 +263,14 @@
       "from": "2026-09-01",
       "to": "2026-09-30"
     },
+    "Myntra Sales Report (Nov).csv": {
+      "marketplace": "Myntra",
+      "format": "Myntra seller orders",
+      "rows": 6370,
+      "units": 5298,
+      "from": "2026-11-01",
+      "to": "2026-11-30"
+    },
     "Myntra Sales Report (Oct).csv": {
       "marketplace": "Myntra",
       "format": "Myntra seller orders",
@@ -242,6 +294,14 @@
       "units": 27351,
       "from": "2026-01-01",
       "to": "2026-09-30"
+    },
+    "Website Orders (Nov 2026).csv": {
+      "marketplace": "Website",
+      "format": "Shopify orders export",
+      "rows": 2837,
+      "units": 3302,
+      "from": "2026-11-01",
+      "to": "2026-11-30"
     },
     "Website Sales Report (Oct).csv": {
       "marketplace": "Website",
@@ -392,7 +452,7 @@
     ]
   },
   "items_without_sku": [
-    30,
+    34,
     0
   ],
   "items_by_rule": 2

@@ -91,14 +91,22 @@ gets a `fabric_source`, and figures from different sources are never mixed silen
 - Main sheet wins over the old list. Old code FAB-0026 is mapped to the sheet's FAB-0025; 3-digit codes are padded
   (FAB-539 -> FAB-0539). Both are recorded in the manifest and shown on the Data page.
 - Size rules use sheet rows only and only where the sheet is unanimous; sizes are normalised by `_norm_size`.
+- Matching order: ASIN on the sheet, then an exact SKU name (main SKU, then aliases), then `_loose_match` (2026-12-01): the
+  same SKU ignoring case/spaces/punctuation (`_sku_key`: sheet '4 FT' = '4FT', Amazon '%-NEW#' decorations), then the Master
+  sheet base SKU and its aliases. A loose key counts only when every sheet row with it has the same facts, and is refused when
+  the listing's pack size contradicts the row's pieces (left on the size rule, flagged for the business). DK- SKUs are NOT
+  matched to their non-DK names: the business has not confirmed they are the same products.
+- `missing_skus()` (the 'SKUs without fabric data' list) counts every marketplace's units: a line sold under a seller SKU that
+  is not one of the listing's names counts under its main SKU. Names are built whole (website items may contain ', ').
 
 ## Marketplaces (marketplace.py)
 
 Sales pages are **Amazon.in only**; Flipkart, Myntra, Website, Ajio and Blinkit feed the **fabric views only**
 (Fabric consumption page incl. the 12-week requirement, Monthly reports fabric datasets, analyst tables `marketplace_sales`,
-`fabric_requirement`). Coverage: Myntra Oct 2025 – Oct 2026 (monthly files), Website Jan 2026 – Oct 2026 (Shopify export Jan–Sep,
-order-system report Oct), Flipkart Apr – Oct 2026 (GST sales report Apr–Sep, earn-more report Oct), Blinkit Mar – Oct 2026
-(Sales Summary Mar–Sep, Order data Oct), Ajio Oct 2026.
+`fabric_requirement`). Coverage: Amazon Sep 2025 – Nov 2026; Myntra Oct 2025 – Nov 2026 (monthly files), Website Jan 2026 – Nov 2026
+(Shopify export Jan–Sep and Nov, order-system report Oct), Flipkart Apr – Nov 2026 (GST sales report Apr–Sep, earn-more report Oct, Nov),
+Blinkit Mar – Nov 2026 (Sales Summary Mar–Sep and Nov, Order data Oct: Nov lines take their SKU by item id from it), Ajio Oct – Nov 2026.
+Monthly drop folders (e.g. `Nov 2026/`) hold raw exports with buyer details: gitignored; the stored copies are sanitised.
 
 - Exports are recognised by column signature (`FORMATS`: format -> marketplace, columns), not file name, in
   data/raw/marketplaces/. One reader per format returns the standard columns in `COLS`; `detect_format` / `detect`.

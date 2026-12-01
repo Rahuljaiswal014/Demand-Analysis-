@@ -132,11 +132,11 @@ recognises an export by its columns, whatever the file is called:
 
 | Marketplace | Formats read | Loaded now |
 |---|---|---|
-| Flipkart | GST **Sales Report** (monthly tax report: one row per sale / cancellation / return event, with delivery state and PIN); `earn_more_report` (SKU x day x location) | Apr–Sep 2026 (GST report), Oct 2026 (earn more) |
-| Myntra | Seller Orders Report CSV (one line per unit) | Oct 2025 – Oct 2026, one file per month |
-| Website | Shopify **orders export** (one row per line item); the order system's Website Sales Report | Jan–Sep 2026 (Shopify), Oct 2026 (order report) |
-| Ajio | DropShipOrderReports | Oct 2026 |
-| Blinkit | Sales Summary (no SKU) / Order data (with a `Skus` column) | Mar–Sep 2026 (Sales Summary), Oct 2026 (Order data) |
+| Flipkart | GST **Sales Report** (monthly tax report: one row per sale / cancellation / return event, with delivery state and PIN); `earn_more_report` (SKU x day x location) | Apr–Sep 2026 (GST report), Oct – Nov 2026 (earn more) |
+| Myntra | Seller Orders Report CSV (one line per unit) | Oct 2025 – Nov 2026, one file per month |
+| Website | Shopify **orders export** (one row per line item); the order system's Website Sales Report | Jan–Sep and Nov 2026 (Shopify), Oct 2026 (order report) |
+| Ajio | DropShipOrderReports | Oct – Nov 2026 |
+| Blinkit | Sales Summary (no SKU) / Order data (with a `Skus` column) | Mar–Sep and Nov 2026 (Sales Summary; SKU by item id from the October Order data), Oct 2026 (Order data) |
 
 One marketplace's files must not cover the same orders twice; the Data page lists every file with its date range. A line repeated
 inside one export (Myntra's August report has one) counts once. An Amazon All Orders report dropped there is pointed to

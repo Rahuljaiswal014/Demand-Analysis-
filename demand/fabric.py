@@ -253,6 +253,47 @@ def _title_size(title: str) -> str | None:
     return f"{m.group(1)} x {m.group(2)} Inch" if m else None
 
 
+def _sku_key(s) -> str:
+    """A SKU without case, spaces or punctuation: 'HM152-063-BGE-4 FT-S1' and 'HM152-063-BGE-4FT-S1' give the same key."""
+    return re.sub(r"[^A-Z0-9]", "", str(s).upper())
+
+
+def _loose_match(products: pd.DataFrame, fab: pd.DataFrame) -> dict:
+    """Sheet rows for listings the exact ASIN / SKU routes miss: {products index: sheet row}. A listing's SKU names are compared
+    by `_sku_key`; failing that, each name's base SKU on the Master SKU sheet and every alias of that base. A key counts only
+    when all sheet rows sharing it carry the same fabric facts, so this never picks between two different fabrics."""
+    keyed = fab.assign(_k=fab["sku"].map(_sku_key))
+    uniform = keyed.groupby("_k")[FACTS].apply(lambda g: len(g.astype(str).drop_duplicates()) == 1)
+    by_key = keyed[keyed["_k"].isin(uniform[uniform].index)].drop_duplicates("_k").set_index("_k")[FACTS + ["row_source"]]
+    try:
+        from .marketplace import load_master
+        master = load_master()
+    except Exception:                                    # no Master sheet loaded: the spelling pass alone
+        master = pd.DataFrame(columns=["alias", "base_sku"])
+    alias_base = {_sku_key(a): b for a, b in zip(master["alias"], master["base_sku"]) if pd.notna(a) and pd.notna(b)}
+    base_aliases = master.groupby("base_sku")["alias"].apply(list).to_dict() if len(master) else {}
+    found = {}
+    for i, row in products.iterrows():
+        keys = [_sku_key(n) for n in [row["main_sku"]] + str(row["skus"]).split(", ") if str(n) not in ("", "nan", "None")]
+        hit = next((k for k in keys if k in by_key.index), None)
+        if hit is None:
+            for k in keys:
+                b = alias_base.get(k)
+                if b is not None:
+                    hit = next((c for c in [_sku_key(b)] + [_sku_key(a) for a in base_aliases.get(b, [])] if c in by_key.index), None)
+                    if hit is not None:
+                        break
+        if hit is None:
+            continue
+        sheet_row = by_key.loc[hit]
+        # a listing whose pack size contradicts the sheet row's pieces (a set of 2 against a 1-piece row) is left out: copying the
+        # row would halve or double its metres. It keeps its estimate, and the conflict is for the business to check.
+        if pd.notna(row.get("pack_size")) and pd.notna(sheet_row["pieces"]) and float(row["pack_size"]) != float(sheet_row["pieces"]):
+            continue
+        found[i] = sheet_row
+    return found
+
+
 def product_fabric(products: pd.DataFrame, fab: pd.DataFrame, outsourced=()) -> pd.DataFrame:
     """One row per ASIN with its fabric facts and where they came from. `outsourced` = ASINs bought in as finished goods:
     unless the fabric sheet lists them they consume no in-house fabric, so the size rule is never applied to them."""
@@ -278,6 +319,13 @@ def product_fabric(products: pd.DataFrame, fab: pd.DataFrame, outsourced=()) -> 
         hit.index = cand.index
         facts.loc[hit.index, FACTS] = hit[FACTS].to_numpy()
         source.loc[hit.index] = np.where(hit["row_source"] == "old list", OLD_NOSIZE, "sheet: SKU")
+    # spelling-tolerant pass for the rest: the same SKU written with other spacing or punctuation (the sheet's '4 FT' for '4FT',
+    # Amazon's '%-NEW#' decorations), then through the Master SKU sheet's base SKU and its aliases
+    todo = source.isna()
+    if todo.any():
+        for i, row in _loose_match(base.loc[todo], fab).items():
+            facts.loc[i, FACTS] = row[FACTS].to_numpy()
+            source.loc[i] = OLD_NOSIZE if row["row_source"] == "old list" else "sheet: SKU"
     out = pd.concat([base, facts], axis=1)
     out["fabric_source"] = source
     rules = _size_rules(fab)
@@ -345,11 +393,19 @@ def missing_skus(pf: pd.DataFrame, d: pd.DataFrame, products: pd.DataFrame) -> p
     with its sales so the gaps can be filled in order of importance. Outsourced products are not included."""
     m = pf[pf["fabric_source"].isin(list(MISSING_LABEL))][["asin", "main_sku", "category", "fabric_source", "size", "metres_per_unit", "title"]]
     m = m.merge(products[["asin", "skus"]], on="asin", how="left")
-    m["sku"] = (m["main_sku"].astype(str) + ", " + m["skus"].astype(str)).str.split(", ")
+    # the main SKU whole (website items are named after the product and may contain ", "), then the alias list
+    m["sku"] = [[str(main)] + (str(alias).split(", ") if ", " not in str(main) and str(alias) not in ("", "nan", "None") else [])
+                for main, alias in zip(m["main_sku"], m["skus"])]
     x = m.explode("sku").drop(columns="skus")
     x["sku"] = x["sku"].str.strip()
     x = x[~x["sku"].isin(["", "nan", "None"])].drop_duplicates(["sku", "asin"])
-    end = d["date"].max()
+    # a marketplace line sold under a seller SKU that is not one of the listing's names counts under the listing's main SKU,
+    # so no unit of a listing without fabric data is dropped from the list
+    end = d["date"].max()                                           # the data's last day, before narrowing to these listings
+    names = set(zip(x["sku"], x["asin"]))
+    d = d[d["asin"].isin(set(x["asin"]))].copy()
+    own = pd.Series([k in names for k in zip(d["sku"], d["asin"])], index=d.index)
+    d.loc[~own, "sku"] = d.loc[~own, "asin"].map(x.drop_duplicates("asin").set_index("asin")["main_sku"])
     key = pd.Series(list(zip(x["sku"], x["asin"])), index=x.index)
     x["units_year"] = key.map(d.groupby(["sku", "asin"])["quantity"].sum()).fillna(0).astype(int)
     x["units_8w"] = key.map(d[d["date"] > end - pd.Timedelta(weeks=8)].groupby(["sku", "asin"])["quantity"].sum()).fillna(0).astype(int)

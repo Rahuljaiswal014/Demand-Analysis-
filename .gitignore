@@ -40,3 +40,6 @@ venv/
 
 # Parity references captured from the Streamlit app: confidential business figures, kept on this computer only.
 /tests/parity/golden/
+
+# raw monthly drop folders with buyer details (stored copies are sanitised under data/raw/marketplaces)
+/Nov 2026/
