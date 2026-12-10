@@ -18,11 +18,11 @@ from ..tables import to_table
 from .common import lines_payload
 from .shared import filters_from_key, stock_cover
 
-SHOW_ALL = ["sku", "category", "status", "ready", "virtual", "available", "units_8w", "weekly_rate", "fc_12w_baseline", "fc_12w_festive", "cover_weeks",
+SHOW_ALL = ["sku", "category", "status", "ready", "virtual", "sold_since_snapshot", "available", "units_8w", "weekly_rate", "fc_12w_baseline", "fc_12w_festive", "cover_weeks",
             "stockout_date", "reorder_baseline", "reorder_festive", "demand_basis", "stage", "title"]
 LABELS = {"cover_weeks": "Cover (weeks)", "stockout_date": "Runs out", "fc_12w_baseline": "Forecast 12 wk", "fc_12w_festive": "Forecast 12 wk (festive)",
           "units_8w": "Sold last 8 wk", "weekly_rate": "Forecast / week", "reorder_baseline": "Reorder", "reorder_festive": "Reorder (festive)",
-          "title": "Title", "last_sale": "Last sale"}
+          "title": "Title", "last_sale": "Last sale", "sold_since_snapshot": "Sold since snapshot", "available": "Available (est. now)"}
 FORMATS = {"cover_weeks": "dec1", "weekly_rate": "dec1", "cover_weeks_ready_only": "dec1", "stockout_date": "dmy", "last_sale": "dmy"}
 UNAVAILABLE = {"empty": True, "message": "No outsource sheet loaded. Put `Outsource*.xlsx` in the project folder and run `python -m demand.ingest`."}
 
@@ -67,13 +67,21 @@ def page(store, filt: tuple) -> dict:
         Metric(label="SKUs on the sheet", value=f"{len(sc):,}"),
         Metric(label="Ready stock", value=f"{sc['ready'].sum():,.0f}"),
         Metric(label="Virtual quantity", value=f"{sc['virtual'].sum():,.0f}"),
+        *([Metric(label="Sold since the snapshot", value=f"{sc['sold_since_snapshot'].sum():,.0f}",
+                  help=(f"Amazon units these SKUs sold after {snap:%d %b %Y}. Taken off the sheet's stock: {sc['available_sheet'].sum():,.0f} available "
+                        f"on the sheet -> {sc['available'].sum():,.0f} estimated now."))] if sc["sold_since_snapshot"].sum() > 0 else []),
         Metric(label="SKUs at risk", value=f"{len(at_risk):,}", help="Selling SKUs that are out of stock, under 2 weeks of cover, or run out within the lead time + 2 weeks."),
         Metric(label="Demand, 12 wks", value=f"{sc['fc_12w_festive'].sum():,.0f}", help=f"Festive scenario; baseline {sc['fc_12w_baseline'].sum():,.0f} units."),
         Metric(label="Units to reorder", value=f"{sc['reorder_festive'].sum():,.0f}", help=f"Festive scenario; baseline {sc['reorder_baseline'].sum():,.0f} units."),
     ]
+    end = D_ALL["date"].max()
+    stale = (f"**The sheet is {(end - snap).days} days older than the sales data** (sales run to {end:%d %b %Y}): the "
+             f"{sc['sold_since_snapshot'].sum():,.0f} Amazon units these SKUs sold after the snapshot are taken off its stock (floored at 0), so "
+             "**Available** and everything measured on it are estimates as of the last sales date. Restocking since the snapshot is not known and "
+             "sales on the other marketplaces are not taken off; update `Outsource.xlsx` for exact figures. ") if snap < end else ""
     caption = (f"Stock snapshot of **{snap:%d %b %Y}** against demand. **Ready** = finished stock in hand; **virtual** = quantity kept available to sell "
-               f"(it can exceed ready when the maker holds or can supply more); cover is measured on the larger of the two. Sales data ends "
-               f"{D_ALL['date'].max():%d %b %Y}, so demand from the snapshot on is the product-level forecast. Stock already at Amazon fulfilment "
+               f"(it can exceed ready when the maker holds or can supply more); cover is measured on the larger of the two. " + stale +
+               f"Demand from {max(snap, end):%d %b %Y} on is the product-level forecast. Stock already at Amazon fulfilment "
                f"centres is not on the sheet. Lead time assumed: {cfg.OUTSOURCE_LEAD_WEEKS} weeks; reorder covers lead time + {cfg.OUTSOURCE_REVIEW_WEEKS} weeks. "
                + ("Category filter applied. " if cats else "") + "Place and period filters do not apply to stock.")
 
@@ -154,6 +162,8 @@ def page(store, filt: tuple) -> dict:
     loose = om[om["match"] == "same SKU, different punctuation"]
     nos = om[om["asin"].isna()]
     both = ps[ps["sourcing"] == SRC.BOTH]
+    dis = ps[ps["sheet_sourcing"].notna() & (ps["sheet_sourcing"] != ps["sourcing"])] if "sheet_sourcing" in ps.columns else ps.iloc[0:0]
+    dis = dis.assign(units_year=dis["asin"].map(D_ALL.groupby("asin")["quantity"].sum()).fillna(0)).sort_values("units_year", ascending=False)
     unc = ps[ps["sourcing"] == SRC.UNCLASSIFIED].assign(units_year=lambda t: t["asin"].map(D_ALL.groupby("asin")["quantity"].sum()).fillna(0))
     unc = unc.groupby("prefix").agg(products=("asin", "size"), units_year=("units_year", "sum"), category=("category", lambda x: x.mode().iloc[0]),
                                     example=("main_sku", "first")).sort_values("units_year", ascending=False)
@@ -168,6 +178,10 @@ def page(store, filt: tuple) -> dict:
         "nos": to_table(nos[["sku", "prefix", "ready", "virtual"]].sort_values("virtual", ascending=False)).model_dump(),
         "both_title": f"On both sheets ({len(both)}) - made in-house or bought in?",
         "both": to_table(both[["main_sku", "asin", "category"]]).model_dump() if len(both) else None,
+        "dis_title": (f"Sheets and SKU master disagree ({len(dis)} products, {dis['units_year'].sum():,.0f} units): the SKU master's Sourcing "
+                      "column is used; worth correcting the sheet") if len(dis) else None,
+        "dis": to_table(dis[["main_sku", "asin", "category", "sheet_sourcing", "sourcing", "units_year"]],
+                        {"sheet_sourcing": "Sheets say", "sourcing": "SKU master says (used)"}).model_dump() if len(dis) else None,
         "unc_title": f"Ranges on neither sheet ({int(unc['products'].sum())} products, {unc['units_year'].sum():,.0f} units in the year)",
         "unc": to_table(unc.reset_index().rename(columns={"prefix": "sku_range"})).model_dump(),
         "changes_title": (f"Stock change since the previous snapshot ({pd.Timestamp(ch.attrs['from']):%d %b} to {pd.Timestamp(ch.attrs['to']):%d %b %Y})"

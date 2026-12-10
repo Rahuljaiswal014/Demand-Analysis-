@@ -176,9 +176,17 @@ def read_master(path: Path) -> pd.DataFrame:
 
 
 def load_master() -> pd.DataFrame:
+    """Every SKU name / marketplace ID -> universal (base) SKU: the universal SKU master's names, then the older sheet's."""
     if not cfg.MASTER_PARQUET.exists():
         return pd.DataFrame(columns=["alias", "base_sku", "channel"])
     return pd.read_parquet(cfg.MASTER_PARQUET)
+
+
+def load_old_master() -> pd.DataFrame:
+    """The older Master SKU Sheet as it is (its own base SKUs), kept for the fabric sheet's spelling-tolerant match."""
+    if not cfg.MASTER_OLD_PARQUET.exists():
+        return pd.DataFrame(columns=["alias", "base_sku", "channel"])
+    return pd.read_parquet(cfg.MASTER_OLD_PARQUET)
 
 
 # ------------------------------------------------------------------ the reports
@@ -629,12 +637,15 @@ def _find_files() -> list[Path]:
 def update_marketplaces(log=print) -> pd.DataFrame | None:
     """Rebuild marketplace.parquet (and sku_master.parquet) when any report or the Master sheet is new or changed.
     Returns the table, or None when there are no marketplace files at all."""
-    files, master_path = _find_files(), find_master()
-    if not files and master_path is None:
+    from . import skumaster as SM
+    files, master_path, universal_path = _find_files(), find_master(), SM.sync_copy(log)
+    if not files and master_path is None and universal_path is None:
         return None
     sig = {f.name: {"size": f.stat().st_size, "mtime": int(f.stat().st_mtime)} for f in files}
     if master_path is not None:
         sig["__master__"] = {"size": master_path.stat().st_size, "mtime": int(master_path.stat().st_mtime), "name": master_path.name}
+    if universal_path is not None:
+        sig["__universal__"] = {"size": universal_path.stat().st_size, "mtime": int(universal_path.stat().st_mtime), "name": universal_path.name}
     items_sig = {"size": cfg.MARKETPLACE_ITEMS_CSV.stat().st_size, "mtime": int(cfg.MARKETPLACE_ITEMS_CSV.stat().st_mtime)} if cfg.MARKETPLACE_ITEMS_CSV.exists() else None
     sig["__items__"] = items_sig
     if cfg.MARKETPLACE_PARQUET.exists() and cfg.MARKETPLACE_MANIFEST.exists():
@@ -642,18 +653,30 @@ def update_marketplaces(log=print) -> pd.DataFrame | None:
         if have.get("files") == sig:
             return load()
     cfg.STORE_DIR.mkdir(parents=True, exist_ok=True)
-    manifest = {"files": sig, "reports": {}, "master": {}}
+    manifest = {"files": sig, "reports": {}, "master": {}, "universal": {}}
     master = pd.DataFrame(columns=["alias", "base_sku", "channel"])
     if master_path is not None:
         log(f"reading {master_path.name} ...")
         master = read_master(master_path)
         conf = master.attrs.pop("conflicts", pd.DataFrame())
         master.attrs = {}                                         # parquet metadata must be JSON; the summary goes to the manifest instead
-        master.to_parquet(cfg.MASTER_PARQUET, index=False)
+        master.to_parquet(cfg.MASTER_OLD_PARQUET, index=False)
         manifest["master"] = {"name": master_path.name, "aliases": int(len(master)), "bases": int(master["base_sku"].nunique()),
                               "conflicts": conf.to_dict("records") if len(conf) else []}
         log(f"master SKU sheet: {len(master):,} seller SKUs over {master['base_sku'].nunique():,} base SKUs"
             + (f", {len(conf)} aliases listed under two bases (first kept)" if len(conf) else ""))
+    if universal_path is not None:
+        # the universal SKU master is the reference: its names route first; the older sheet only fills names it does not carry
+        log(f"reading {universal_path.name} ...")
+        universal, u_alias, notes = SM.read(universal_path)
+        universal.to_parquet(cfg.SKU_UNIVERSAL_PARQUET, index=False)
+        master = SM.combine(u_alias, master)
+        manifest["universal"] = notes
+        log(f"universal SKU master: {len(universal):,} universal SKUs ({int(universal['fabric_code'].notna().sum()):,} with a fabric code), "
+            f"{notes['aliases']:,} names and marketplace IDs; {int((master['channel'] == 'old master sheet').sum()):,} more names kept from the older Master SKU Sheet"
+            + (f"; {len(notes['ambiguous_ids'])} IDs given to more than one universal SKU left out" if notes["ambiguous_ids"] else ""))
+    if len(master):
+        master.to_parquet(cfg.MASTER_PARQUET, index=False)
     alias = master.set_index("alias")["base_sku"] if len(master) else pd.Series(dtype="string")
     known = set(alias.index)
     try:
@@ -750,9 +773,11 @@ KEY_PREFIX = "MP:"
 NOSKU_KEY = KEY_PREFIX + "item "                        # products known by item id only: 'MP:item Blinkit|10236691'
 
 
-def resolve(mp: pd.DataFrame, products: pd.DataFrame, master: pd.DataFrame) -> pd.DataFrame:
+def resolve(mp: pd.DataFrame, products: pd.DataFrame, master: pd.DataFrame, old: pd.DataFrame | None = None) -> pd.DataFrame:
     """Give every marketplace line the product key the fabric join uses: the ASIN of the Amazon listing that sells the same
     product (seller SKU, base SKU or any Master-sheet alias of the base found among the Amazon SKUs), else 'MP:<base SKU>'.
+    A line the universal master ties to no Amazon listing tries the older Master SKU Sheet's own group (`old`, read from the
+    store when not given), so a link the older sheet made is never lost.
     Adds `asin`, `key_source` ('Amazon listing' / 'marketplace only') and `aliases` (every SKU name tied to the base)."""
     if mp.empty:
         return mp.assign(asin=pd.Series(dtype="string"), key_source=pd.Series(dtype="string"), aliases=pd.Series(dtype="object"))
@@ -768,9 +793,34 @@ def resolve(mp: pd.DataFrame, products: pd.DataFrame, master: pd.DataFrame) -> p
     found = cands["a"].map(sku_asin).fillna(cands["b"].map(sku_asin))
     todo = found.isna() & base.notna()
     if todo.any():
-        extra = base[todo].map(lambda b: next((sku_asin[a] for a in by_base.get(b, []) if a in sku_asin.index), pd.NA))
+        # of the Amazon listings a base's names lead to, the one whose pack matches the universal SKU's Pack (a 'Pack of 2' universal
+        # the master merged with a '1 Piece' listing still lands on the 2-piece listing); else the first
+        from .skumaster import load_universal
+        u = load_universal()
+        pieces = u.set_index("universal_sku")["pieces"] if len(u) else pd.Series(dtype="float")
+        pack = products.set_index("asin")["pack_size"] if "pack_size" in products.columns else pd.Series(dtype="float")
+        pack = pack[~pack.index.duplicated()]
+
+        def via_base(b):
+            hits = list(dict.fromkeys(sku_asin[a] for a in by_base.get(b, []) if a in sku_asin.index))
+            if not hits:
+                return pd.NA
+            want = pieces.get(b)
+            same = [h for h in hits if pd.notna(want) and pd.notna(pack.get(h)) and float(pack.get(h)) == float(want)]
+            return same[0] if same else hits[0]
+        extra = base[todo].map(via_base)
         found = found.astype("object")
         found[todo] = extra
+    old = load_old_master() if old is None else old
+    todo = found.isna() & out["seller_sku"].notna()
+    if todo.any() and len(old):
+        old_base = old.set_index("alias")["base_sku"]
+        old_group = old.groupby("base_sku")["alias"].agg(lambda s: sorted(set(s)))
+        def via_old(sku):
+            b = old_base.get(sku)
+            return pd.NA if b is None else next((sku_asin[a] for a in [b] + old_group.get(b, []) if a in sku_asin.index), pd.NA)
+        found = found.astype("object")
+        found[todo] = out.loc[todo, "seller_sku"].astype(str).map(via_old)
     out["asin"] = found.where(found.notna(), (KEY_PREFIX + base).where(base.notna(), NOSKU_KEY + _item_key(out["marketplace"], out["item_id"], out["product_name"])))
     out["key_source"] = np.where(found.notna(), "Amazon listing", "marketplace only")
     out["aliases"] = base.map(lambda b: by_base.get(b, [b]) if pd.notna(b) else [])

@@ -81,21 +81,22 @@ def summary(store, filt: tuple, mk: tuple) -> dict:
     total_m = known["metres"].sum()
     inferred_m = known.loc[known["fabric_source"].isin(FB.INFERRED), "metres"].sum()
     old_m = known.loc[known["fabric_source"] == FB.OLD_RULE, "metres"].sum()
+    master_m = known.loc[known["fabric_source"] == FB.MASTER_RULE, "metres"].sum()
     metrics = [
         Metric(label="Fabric consumed", value=f"{total_m:,.0f} m", help="On " + ", ".join(mk) + ("" if len(mk) == 1 else
                ". The 'By marketplace' tab splits it; the sales pages of this tool stay Amazon.in.")),
-        Metric(label="From the sheet", value=f"{total_m - inferred_m - old_m:,.0f} m",
-               help=f"Plus {old_m:,.0f} m for products on the old SKU list: fabric code from the list, metres by the sheet's size rule. "
-                    "Those metres are booked under their fabric code in every table below."),
+        Metric(label="From the sheet", value=f"{total_m - inferred_m - old_m - master_m:,.0f} m",
+               help=f"Plus {master_m:,.0f} m for products whose fabric code comes from the SKU master and {old_m:,.0f} m for products on the old SKU list: "
+                    "code from that list, metres by the sheet's size rule. Those metres are booked under their fabric code in every table below."),
         Metric(label="By size rule (code unknown)", value=f"{inferred_m:,.0f} m"),
         Metric(label="Units with a fabric figure", value=f"{cov.loc['ALL', 'known_%']:.1f}%"),
         Metric(label="Fabric codes in use", value=f"{known.loc[~known['fabric_code'].isin(NONE_CODES), 'fabric_code'].nunique()}"),
     ]
     caption = ("Metres = units sold x the sheet's metres per unit (metres per piece x pieces per SKU). Products the sheet does not list get metres "
                "from its own size rule (curtain metres depend only on length; cushion, pillow and bolster covers on cover size) and are shown "
-               "separately as **code unknown**; where the old fabric SKU list names their code, they count under that code. "
+               "separately as **code unknown**; where the SKU master (or the old fabric SKU list) names their code, they count under that code. "
                "Outsourced products (see *Outsourced stock*) are bought in finished and consume no in-house fabric."
-               + (" Lines from Flipkart, Myntra, the website, Ajio and Blinkit are tied to the Amazon listing of the same product through the Master SKU "
+               + (" Lines from Flipkart, Myntra, the website, Ajio and Blinkit are tied to the Amazon listing of the same product through the SKU Master "
                   "sheet, so a product consumes the same metres whichever marketplace sold it." if len(store.marketplaces) > 1 else ""))
     tabs = [t for t in TABS if t != "By marketplace" or len(store.marketplaces) > 1]
     from .monthly import ALL_MONTHS, months
@@ -248,7 +249,7 @@ def by_marketplace(store, filt: tuple, mk: tuple) -> dict:
                                                          "units_sold": "Units sold", "covered_%": "Covered %", "share_of_metres_%": "Share of metres %",
                                                          "fabric_codes": "Fabric codes", "metres_per_unit": "m / unit"},
                             {"metres": "int", "units_with_figure": "int", "units_sold": "int", "covered_%": "dec1", "share_of_metres_%": "dec1", "metres_per_unit": "dec2"}).model_dump(),
-        "summary_caption": ("Covered % = units that reached a fabric figure (sheet, old list, size rule or item rule). The rest are outsourced, not on either fabric "
+        "summary_caption": ("Covered % = units that reached a fabric figure (sheet, SKU master or old list code, size rule or item rule). The rest are outsourced, not on either fabric "
                             "list, or (Blinkit) items whose size the item table does not give yet."),
         "per_marketplace": per, "all_filename": f"fabric_by_sku_all_marketplaces_{tag}.csv",
         "downloads_caption": ("One row per SKU and marketplace for the sidebar period and filters: units sold, metres, fabric code, type, family, colour, size, metres per "
@@ -269,7 +270,7 @@ def by_marketplace(store, filt: tuple, mk: tuple) -> dict:
                                                            "units_no_sku": "Units: no SKU on report", "units_amazon_listing": "Units tied to an Amazon listing",
                                                            "units_with_fabric_figure": "Units with a fabric figure", "fabric_figure_%": "Fabric figure %"},
                                                      {"fabric_figure_%": "dec1"}).model_dump(),
-        "mapping_caption": ("A seller SKU is read through the Master SKU sheet to its base SKU, then tied to the Amazon listing that sells the same product "
+        "mapping_caption": ("A seller SKU is read through the SKU Master to its Universal SKU, then tied to the Amazon listing that sells the same product "
                             "(seller SKU, base SKU or any alias of the base), so it gets the fabric facts that listing already has; products never sold on Amazon "
                             "go through the fabric sheet by SKU and the size rule on their own. **Not in Master** = the seller SKU is used as it is. "
                             "**No SKU on report** = Blinkit, which works by item id and UPC: those items are read through the item table "
@@ -443,7 +444,7 @@ def by_place(store, filt: tuple, mk: tuple, lvl: str) -> dict:
 
 # ------------------------------------------------------------------ Coverage & sheet
 def _missing_products(store, mk, pf):
-    miss = pf[pf["fabric_source"].isin(["not in sheet", "inferred: size rule", FB.ITEM_RULE, FB.OLD_RULE, FB.OLD_NOSIZE])].copy()
+    miss = pf[pf["fabric_source"].isin(["not in sheet", "inferred: size rule", FB.ITEM_RULE] + FB.CODE_ESTIMATED + FB.NO_SIZE)].copy()
     units_all = store.d_all.groupby("asin")["quantity"].sum()
     if len(store.mp_d):
         units_all = units_all.add(store.mp_d[store.mp_d["marketplace"].isin(mk)].groupby("asin")["quantity"].sum(), fill_value=0)
@@ -457,8 +458,10 @@ def coverage(store, filt: tuple, mk: tuple) -> dict:
     miss = _missing_products(store, mk, b["pf"])
     fab_all = FB.load_fabric()
     fab_old = int((fab_all["row_source"] == "old list").sum())
+    n_master = int(b["pf"]["fabric_source"].isin([FB.MASTER_RULE, FB.MASTER_NOSIZE]).sum())
     caption = (f"Sheet loaded: {cfg.FABRIC_PARQUET.stat().st_mtime and pd.Timestamp(cfg.FABRIC_PARQUET.stat().st_mtime, unit='s'):%d %b %Y %H:%M} · "
                f"{len(fab_all) - fab_old:,} SKUs on the sheet · {fab_old:,} more from the old fabric SKU list (code only, metres by size rule) · "
+               f"{n_master:,} products coded by the SKU Master (code only, metres by size rule) · "
                f"{fab_all['fabric_code'].nunique()} fabric codes. Update a workbook and run `python -m demand.ingest` to refresh.")
     return {"coverage": to_table(b["cov"].reset_index(), formats={"known_%": "dec1"}).model_dump(),
             "missing_title": f"Products not in the sheet ({len(miss):,}) - add these to the sheet to sharpen the numbers",

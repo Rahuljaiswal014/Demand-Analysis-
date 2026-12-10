@@ -105,6 +105,11 @@
       "mtime": 1794545350,
       "name": "Master SKU Sheet.xlsx"
     },
+    "__universal__": {
+      "size": 1760242,
+      "mtime": 1796798649,
+      "name": "SKU Master.xlsx"
+    },
     "__items__": {
       "size": 5898,
       "mtime": 1796117620
@@ -451,8 +456,96 @@
       }
     ]
   },
+  "universal": {
+    "name": "SKU Master.xlsx",
+    "universal_skus": 12267,
+    "rows": 16544,
+    "bundles": 755,
+    "aliases": 25473,
+    "with_fabric_code": 6312,
+    "two_codes": [
+      {
+        "universal_sku": "HMCR_106-10FT-S2",
+        "fabric_code_sheet": "FAB-0010, FAB-0086"
+      },
+      {
+        "universal_sku": "HMCR_106-6FT-S2",
+        "fabric_code_sheet": "FAB-0010, FAB-0086"
+      },
+      {
+        "universal_sku": "HMCR_106-7FT-S2",
+        "fabric_code_sheet": "FAB-0010, FAB-0086"
+      },
+      {
+        "universal_sku": "HMCR_106-9FT-S2",
+        "fabric_code_sheet": "FAB-0010, FAB-0086"
+      },
+      {
+        "universal_sku": "HMCR_202-8FT-S2",
+        "fabric_code_sheet": "FAB-563, FAB-567"
+      },
+      {
+        "universal_sku": "RCR_202-8FT-S2",
+        "fabric_code_sheet": "FAB-563, FAB-567"
+      }
+    ],
+    "ambiguous_ids": [
+      {
+        "alias": "20199498",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-064-BLK-7FT-S2, HM152-064-BLK-8FT-S2, HM152-064-BLK-9FT-S2"
+      },
+      {
+        "alias": "20199500",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-063-BGE-7FT-S2, HM152-063-BGE-8FT-S2, HM152-063-BGE-9FT-S2"
+      },
+      {
+        "alias": "20199502",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-061-GRY-7FT-S2, HM152-061-GRY-8FT-S2, HM152-061-GRY-9FT-S2"
+      },
+      {
+        "alias": "20199504",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-060-LVDR-7FT-S2, HM152-060-LVDR-8FT-S2, HM152-060-LVDR-9FT-S2"
+      },
+      {
+        "alias": "20199514",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-065-GRWH-7FT-S2, HM152-065-GRWH-8FT-S2, HM152-065-GRWH-9FT-S2"
+      },
+      {
+        "alias": "20199516",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-059-AVGR-7FT-S2, HM152-059-AVGR-8FT-S2, HM152-059-AVGR-9FT-S2"
+      },
+      {
+        "alias": "20199518",
+        "channel": "Myntra style ID",
+        "universal_sku": "HM152-062-BLU-7FT-S2, HM152-062-BLU-8FT-S2, HM152-062-BLU-9FT-S2"
+      },
+      {
+        "alias": "HMMT-3006-BLU",
+        "channel": "Website",
+        "universal_sku": "HMMT-3006-BLU-S4, HMMT-3006-BLU-S6"
+      }
+    ],
+    "id_is_other_universal": [
+      {
+        "alias": "HMFT-7001-GRY-78INCH",
+        "channel": "Amazon",
+        "universal_sku": "HMFT-7001-GRY-78-78X72"
+      },
+      {
+        "alias": "HMFT-7001-PNK-78INCH",
+        "channel": "Amazon",
+        "universal_sku": "HMFT-7001-PNK-78-78X72"
+      }
+    ]
+  },
   "items_without_sku": [
-    34,
+    32,
     0
   ],
   "items_by_rule": 2

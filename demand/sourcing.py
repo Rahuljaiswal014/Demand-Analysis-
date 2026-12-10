@@ -3,8 +3,10 @@
 Two sheets define sourcing, and they barely overlap:
   * "Fabric Consumption*.xlsx"  - products HomeMonde manufactures (one row per SKU with its fabric)      -> In-house
   * "Outsource*.xlsx"           - finished goods bought from outside makers, with their stock            -> Outsourced
-A product in neither sheet is classified by its range: if every classified product sharing its SKU prefix has the same
-sourcing, it inherits it (flagged `by range`); otherwise it stays Unclassified.
+The universal SKU master's Sourcing column (Manufacturing -> In-house, Outsourcing -> Outsourced) decides for every product it
+knows (flagged `SKU master`); the two sheets decide for products the master lacks. Failing both, a product is classified by
+its range: if every classified product with its SKU prefix has the same sourcing, it inherits it (flagged `by range`);
+otherwise it stays Unclassified. `sheet_sourcing` keeps what the sheets alone say, so disagreements can be listed.
 
 The outsource sheet is a point-in-time stock snapshot (Item sku, Ready stock, Virtual quantities). Every ingest appends the
 snapshot to a history file, so stock trends and sell-through between snapshots build up as the sheet is updated.
@@ -141,6 +143,20 @@ def match(out: pd.DataFrame, orders: pd.DataFrame) -> pd.DataFrame:
     return o
 
 
+MASTER_BASIS = "SKU master (Sourcing column)"
+
+
+def master_sourcing(products: pd.DataFrame) -> pd.Series:
+    """asin -> In-house / Outsourced as the universal SKU master's Sourcing column states it (products it does not know are left out)."""
+    from . import marketplace as MP, skumaster as SM
+    u = SM.load_universal()
+    if u.empty or "sourcing" not in u.columns:
+        return pd.Series(dtype=object)
+    pu = SM.product_universal(products, MP.load_master(), u)
+    lab = pu["universal_sku"].map(u.drop_duplicates("universal_sku").set_index("universal_sku")["sourcing"]).map({"Manufacturing": IN_HOUSE, "Outsourcing": OUTSOURCED})
+    return pd.Series(lab.to_numpy(), index=pu["asin"].to_numpy()).dropna()
+
+
 def product_sourcing(products: pd.DataFrame, fab: pd.DataFrame, out_matched: pd.DataFrame) -> pd.DataFrame:
     """One row per ASIN: sourcing and what it rests on."""
     p = products[["asin", "main_sku", "skus", "category"]].copy()
@@ -156,6 +172,12 @@ def product_sourcing(products: pd.DataFrame, fab: pd.DataFrame, out_matched: pd.
     in_out = p["asin"].isin(out_asin) | keys.map(lambda ks: any(_norm(k) in out_key for k in ks))
     p["sourcing"] = np.select([in_fab & in_out, in_fab, in_out], [BOTH, IN_HOUSE, OUTSOURCED], UNCLASSIFIED)
     p["sourcing_basis"] = np.select([in_fab & in_out, in_sheet, in_old, in_out], ["both sheets", "fabric sheet", "old fabric list", "outsource sheet"], "")
+    p["sheet_sourcing"] = p["sourcing"].where(p["sourcing"] != UNCLASSIFIED, None)       # what the two sheets alone say, kept for the checks
+    # the SKU master's Sourcing column (Manufacturing / Outsourcing) is the business's statement per universal SKU: it decides for
+    # every product it knows; the sheets decide only for products the master does not know
+    stated = p["asin"].map(master_sourcing(products))
+    hit = stated.dropna().index
+    p.loc[hit, "sourcing"], p.loc[hit, "sourcing_basis"] = stated.loc[hit], MASTER_BASIS
     # by range: a prefix whose classified products all share one sourcing passes it to its unclassified members
     p["prefix"] = p["main_sku"].map(_prefix)
     known = p[p["sourcing"].isin([IN_HOUSE, OUTSOURCED])]
@@ -190,15 +212,24 @@ def stock_cover(d: pd.DataFrame, out_matched: pd.DataFrame, products: pd.DataFra
     """One row per outsourced SKU: stock, recent sales, forecast from the snapshot date, weeks of cover, status, reorder.
 
     Demand is the product-level weekly forecast (baseline and festive scenario) for the weeks from the stock snapshot on.
-    Cover walks that forecast until the available stock is used up, so a festive peak shortens it as it should."""
+    Cover walks that forecast until the available stock is used up, so a festive peak shortens it as it should.
+
+    When the sales data runs past the snapshot, the weeks in between have already happened: their actual (Amazon) sales are
+    taken off the sheet's stock (`sold_since_snapshot`, floored at 0) and cover is measured from the end of the sales data.
+    `available_sheet` keeps the sheet's own figure; `ready` / `virtual` stay as the sheet gives them."""
     o = out_matched.copy()
-    o["available"] = available(o)
+    o["available_sheet"] = available(o)
     snap = pd.Timestamp(o["snapshot"].iloc[0]) if "snapshot" in o and len(o) else d["date"].max()
     end = d["date"].max()
+    since = d[d["date"] > snap].groupby("asin")["quantity"].sum() if snap < end else pd.Series(dtype=float)
+    o["sold_since_snapshot"] = o["asin"].map(since).fillna(0)
+    o["available"] = (o["available_sheet"] - o["sold_since_snapshot"]).clip(lower=0)
+    ready_now = (o["ready"] - o["sold_since_snapshot"]).clip(lower=0)
+    anchor = max(snap, end)                                  # the date the stock position refers to
     gap_weeks = max(0, int(np.ceil((snap - end).days / 7)))
     horizon = gap_weeks + 16
     fc = F.forecast(d, "asin", horizon)
-    fc = fc[fc["week"] >= A.week_start(pd.Series([snap])).iloc[0]] if not fc.empty else fc
+    fc = fc[fc["week"] >= A.week_start(pd.Series([anchor])).iloc[0]] if not fc.empty else fc
     weeks = sorted(fc["week"].unique())[:16] if not fc.empty else []
     base = fc.pivot_table(index="group", columns="week", values="baseline", aggfunc="sum").reindex(columns=weeks).fillna(0) if weeks else pd.DataFrame()
     fest = fc.pivot_table(index="group", columns="week", values="festive_scenario", aggfunc="sum").reindex(columns=weeks).fillna(0) if weeks else pd.DataFrame()
@@ -233,7 +264,7 @@ def stock_cover(d: pd.DataFrame, out_matched: pd.DataFrame, products: pd.DataFra
     selling_rate = own.groupby("asin")["quantity"].sum() / 8
     lead, review = cfg.OUTSOURCE_LEAD_WEEKS, cfg.OUTSOURCE_REVIEW_WEEKS
     rows = []
-    for r in o.itertuples():
+    for r, ready_r in zip(o.itertuples(), ready_now):
         b = base.loc[r.asin].to_numpy() if len(base) and r.asin in base.index else np.zeros(len(weeks))
         f = fest.loc[r.asin].to_numpy() if len(fest) and r.asin in fest.index else np.zeros(len(weeks))
         basis = "forecast" if b.sum() > 0 else "none"
@@ -244,14 +275,14 @@ def stock_cover(d: pd.DataFrame, out_matched: pd.DataFrame, products: pd.DataFra
             b, f, basis = np.full(n, rate), np.full(n, rate), "last selling rate (sales stopped: stock-out suspected)"
         span = min(len(b), lead + review)
         rows.append({"demand_basis": basis, "fc_12w_baseline": b[:12].sum(), "fc_12w_festive": f[:12].sum(), "weekly_rate": b[:12].mean() if len(b) else 0.0,
-                     "cover_weeks": cover(f, r.available), "cover_weeks_ready_only": cover(f, r.ready),
+                     "cover_weeks": cover(f, r.available), "cover_weeks_ready_only": cover(f, ready_r),
                      "reorder_baseline": max(0.0, b[:span].sum() - r.available), "reorder_festive": max(0.0, f[:span].sum() - r.available)})
     o = pd.concat([o.reset_index(drop=True), pd.DataFrame(rows)], axis=1)
     selling = (o["units_8w"] > 0) | (o["fc_12w_baseline"] >= 1)
     o["status"] = np.select(
         [~selling & (o["available"] > 0), ~selling, o["available"] <= 0, o["cover_weeks"] < 2, o["cover_weeks"] < lead + 2, o["cover_weeks"] > 26],
         ["Idle stock", "Inactive", "Out of stock", "Critical", "Reorder now", "Overstock"], "Healthy")
-    o["stockout_date"] = [snap + pd.Timedelta(weeks=float(w)) if np.isfinite(w) and w < 60 and s in ("Critical", "Reorder now", "Healthy") else pd.NaT
+    o["stockout_date"] = [anchor + pd.Timedelta(weeks=float(w)) if np.isfinite(w) and w < 60 and s in ("Critical", "Reorder now", "Healthy") else pd.NaT
                           for w, s in zip(o["cover_weeks"], o["status"])]
     info = products.set_index("asin")[["main_sku", "title", "category"]]
     o = o.join(info, on="asin")
@@ -264,7 +295,9 @@ def stock_cover(d: pd.DataFrame, out_matched: pd.DataFrame, products: pd.DataFra
     o["cover_weeks"] = o["cover_weeks"].replace(np.inf, np.nan).round(1)
     o["cover_weeks_ready_only"] = o["cover_weeks_ready_only"].replace(np.inf, np.nan).round(1)
     o["status"] = pd.Categorical(o["status"], STATUS_ORDER, ordered=True)
-    return o.sort_values(["status", "fc_12w_festive"], ascending=[True, False]).reset_index(drop=True)
+    o = o.sort_values(["status", "fc_12w_festive"], ascending=[True, False]).reset_index(drop=True)
+    o.attrs["snapshot"], o.attrs["as_of"] = snap, anchor
+    return o
 
 
 def _category_of_prefix(products: pd.DataFrame) -> pd.Series:

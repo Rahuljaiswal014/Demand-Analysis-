@@ -230,3 +230,26 @@ async def data_upload(file: UploadFile = File(...)) -> dict:
         job.progress.append(f"Saved {name} ({size / 1e6:,.1f} MB)")
         return IJ.ingest_upload(dest, name, lambda m: job.progress.append(str(m)))
     return jobs.start("ingest", run, exclusive=True).public()
+
+
+# ------------------------------------------------------------------ SKU mapping (the universal SKU master)
+from ..services import sku_mapping as SKM  # noqa: E402
+
+
+@router.get("/sku-mapping")
+def sku_mapping(store: Store = Depends(ready_store)) -> dict:
+    return SKM.page(store)
+
+
+@router.get("/sku-mapping/lookup")
+def sku_lookup(q: str = Query(..., min_length=1, max_length=80), store: Store = Depends(ready_store)) -> dict:
+    return SKM.lookup(store, q)
+
+
+@router.get("/sku-mapping/{which}.csv")
+def sku_mapping_csv(which: Literal["universal", "not-on-master", "packs"], store: Store = Depends(ready_store)):
+    if which == "universal":
+        return csv_response(SKM.universal_csv(store), "sku_master_universal_skus.csv")
+    if which == "not-on-master":
+        return csv_response(SKM.not_on_master_csv(store), "skus_not_on_sku_master.csv")
+    return csv_response(SKM.packs_csv(store), "sku_master_pack_differences.csv")

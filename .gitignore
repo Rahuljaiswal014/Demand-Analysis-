@@ -43,3 +43,6 @@ venv/
 
 # raw monthly drop folders with buyer details (stored copies are sanitised under data/raw/marketplaces)
 /Nov 2026/
+
+# Working copy of the universal SKU master; the copy the tool reads is data/raw/SKU Master.xlsx (copied on ingest).
+/Skumapping/

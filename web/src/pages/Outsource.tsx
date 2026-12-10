@@ -26,7 +26,7 @@ interface OutsourceData extends MaybeEmpty {
   sourcing: { lines: LinesData; share: Table; months: Table; caption: string };
   mapping: {
     match: Table; classified: Table; loose_title: string; loose: Table | null; nos_title: string; nos: Table;
-    both_title: string; both: Table | null; unc_title: string; unc: Table; changes_title: string | null; changes: Table | null; caption: string;
+    both_title: string; both: Table | null; dis_title: string | null; dis: Table | null; unc_title: string; unc: Table; changes_title: string | null; changes: Table | null; caption: string;
   };
 }
 
@@ -121,6 +121,7 @@ export default function Outsource() {
               {d.mapping.loose && <><SectionTitle>{d.mapping.loose_title}</SectionTitle><DataTable table={d.mapping.loose} height={260} search pinFirst /></>}
               <SectionTitle>{d.mapping.nos_title}</SectionTitle>
               <DataTable table={d.mapping.nos} height={260} search pinFirst />
+              {d.mapping.dis && <><SectionTitle>{d.mapping.dis_title}</SectionTitle><DataTable table={d.mapping.dis} height={220} search pinFirst /></>}
               {d.mapping.both && <><SectionTitle>{d.mapping.both_title}</SectionTitle><DataTable table={d.mapping.both} height={140} pinFirst /></>}
               <SectionTitle>{d.mapping.unc_title}</SectionTitle>
               <DataTable table={d.mapping.unc} height={260} search pinFirst />

@@ -21,7 +21,7 @@ from demand import sourcing as SRC
 
 log = logging.getLogger("api.store")
 
-STORE_FILES = (cfg.ORDERS_PARQUET, cfg.FABRIC_PARQUET, cfg.OUTSOURCE_PARQUET, cfg.MARKETPLACE_PARQUET, cfg.MASTER_PARQUET)
+STORE_FILES = (cfg.ORDERS_PARQUET, cfg.FABRIC_PARQUET, cfg.OUTSOURCE_PARQUET, cfg.MARKETPLACE_PARQUET, cfg.MASTER_PARQUET, cfg.SKU_UNIVERSAL_PARQUET)
 # columns of the raw order lines that stay resident (the Data page's reconciliation and the outsource SKU matching read them)
 ORDER_COLS = ["date", "sku", "asin", "quantity", "revenue", "is_demand", "is_cancelled", "is_amazon", "source_file"]
 

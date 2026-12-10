@@ -20,6 +20,7 @@ const PAGE_VIEWS: Record<string, LazyExoticComponent<ComponentType>> = {
   "future-years": lazy(() => import("../pages/FutureYears")),
   fabric: lazy(() => import("../pages/Fabric")),
   "outsourced-stock": lazy(() => import("../pages/Outsource")),
+  "sku-mapping": lazy(() => import("../pages/SkuMapping")),
   "monthly-reports": lazy(() => import("../pages/Monthly")),
   "ai-suggestions": lazy(() => import("../pages/AiSuggestions")),
   "ai-analyst": lazy(() => import("../pages/Analyst")),

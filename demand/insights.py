@@ -262,7 +262,9 @@ def outsource(sc: pd.DataFrame, share: pd.DataFrame, lead_weeks: int) -> str:
     risk = sc[sc["status"].isin(["Out of stock", "Critical", "Reorder now"])]
     pts.append(f"Of {len(sc)} SKUs on the sheet, **{n.get('Out of stock', 0)}** are selling with nothing available, **{n.get('Critical', 0)}** have under "
                f"2 weeks of cover and **{n.get('Reorder now', 0)}** run out inside the {lead_weeks}-week lead time plus 2 weeks. Together they carry "
-               f"**{risk['fc_12w_festive'].sum():,.0f} units** of the next 12 weeks' demand against {risk['available'].sum():,.0f} units available.")
+               f"**{risk['fc_12w_festive'].sum():,.0f} units** of the next 12 weeks' demand against {risk['available'].sum():,.0f} units available."
+               + (f" Stock is the sheet's snapshot minus the {sc['sold_since_snapshot'].sum():,.0f} units sold since it was taken: an estimate until "
+                  "the sheet is updated." if "sold_since_snapshot" in sc and sc["sold_since_snapshot"].sum() > 0 else ""))
     top = risk.sort_values("fc_12w_festive", ascending=False).head(3)
     if len(top):
         pts.append("Largest exposures: " + "; ".join(

@@ -14,7 +14,7 @@ MAX_BYTES = 300 * 1024 * 1024                         # an All Orders year is ~6
 
 INTRO = ("Download **Reports → Fulfilment / Orders → All Orders** from Seller Central for the new month and upload it here "
          f"(or drop it into `{cfg.RAW_DIR}` and run `python -m demand.ingest`). Re-uploading a month is safe: newer order statuses replace older ones. "
-         "A Flipkart, Myntra, website, Ajio or Blinkit sales export (or a new Master SKU sheet) can be uploaded the same way: the tool recognises it by "
+         "A Flipkart, Myntra, website, Ajio or Blinkit sales export (or a new SKU Master workbook) can be uploaded the same way: the tool recognises it by "
          f"its columns and files it under `{cfg.MARKETPLACE_DIR.relative_to(cfg.ROOT).as_posix()}`.")
 
 
@@ -33,7 +33,10 @@ def ingest_upload(dest: Path, original_name: str, log) -> dict:
     from demand.weather import update_weather
     cfg.MARKETPLACE_DIR.mkdir(parents=True, exist_ok=True)
     kind = MP.AMAZON
-    if original_name.lower().startswith("master sku"):
+    low = original_name.lower().replace("_", " ")
+    if low.startswith("sku master") and dest.suffix.lower() in (".xlsx", ".xlsm", ".xls"):
+        kind = "SKU master"
+    elif low.startswith("master sku"):
         kind = "Master"
     elif dest.suffix.lower() in (".xlsx", ".xlsm", ".xls", ".csv"):
         try:
@@ -43,6 +46,9 @@ def ingest_upload(dest: Path, original_name: str, log) -> dict:
     if kind == MP.AMAZON:
         ingest(log=log)
         update_weather(log=log)
+    elif kind == "SKU master":
+        dest = dest.replace(cfg.RAW_DIR / "SKU Master.xlsx")
+        log(f"universal SKU master filed as {dest.relative_to(cfg.ROOT).as_posix()}")
     elif kind == "Master":
         dest = dest.replace(cfg.MARKETPLACE_DIR / dest.name)
         log(f"Master SKU sheet filed under {cfg.MARKETPLACE_DIR.relative_to(cfg.ROOT).as_posix()}")

@@ -45,7 +45,9 @@ data/raw/*.xlsx (Amazon All Orders)  --ingest.py-->  orders.parquet, products.pa
                                      --weather.py--> weather.parquet (Open-Meteo, per state per day), climate_normals.parquet
 Fabric Consumption*.xlsx + Old Fabric SKU*.xlsx --fabric.py--> fabric.parquet (+ fabric_manifest.json)
 Outsource*.xlsx                      --sourcing.py--> outsource.parquet, outsource_history.parquet (every snapshot kept)
-data/raw/marketplaces/* + Master SKU Sheet.xlsx --marketplace.py--> marketplace.parquet, sku_master.parquet
+data/raw/SKU Master.xlsx (universal SKU master) --skumaster.py--> sku_universal.parquet; + data/raw/marketplaces/Master SKU Sheet.xlsx
+                                     --> sku_master.parquet (every name / ID -> universal SKU), sku_master_old.parquet (older sheet as is)
+data/raw/marketplaces/*              --marketplace.py--> marketplace.parquet
 everything                           --ai.py-->     analyst.duckdb (read-only SQL for the Claude analyst)
 new upload (Data page)               --api/services/ingest_job.py--> the same steps as python -m demand.ingest / marketplace filing
 ```
@@ -54,6 +56,9 @@ new upload (Data page)               --api/services/ingest_job.py--> the same st
   working copies and are gitignored (`/*.xlsx`); the copies the tool reads live in data/raw/.
 - Each loader skips work when its manifest's file signature (size, mtime, name) is unchanged. OneDrive sometimes touches
   mtimes, which re-triggers an ingest; the result is identical, verify with a before/after compare rather than assume.
+- SKU mapping page (`api/services/sku_mapping.py`, web `SkuMapping.tsx`): the universal map, lookup of any name / ID, products
+  selling under names the master lacks, and checks (pack differences, shared IDs, two-code cells, master vs sheet codes). All
+  data loaded, not the filter bar. Analyst tables `sku_universal`, `sku_master`.
 - `ai.store_signature()` keys the analyst DB on parquet name/size/row count; rebuild it after a store change or the analyst
   answers from stale tables. `analyst.duckdb` is NOT committed (over GitHub's 100 MB limit): gitignored, built on first use
   (`ensure_database`), on Render in the build command. Never `git add` it back; check large files before a push.
@@ -83,7 +88,8 @@ gets a `fabric_source`, and figures from different sources are never mixed silen
 | `inferred: size rule` | not listed; metres from the sheet's unanimous (product, size) -> metres rule | `UNKNOWN` bucket |
 | `item: size rule` | marketplace item known by item id only; size/pieces from data/reference/marketplace_items.csv | `UNKNOWN` bucket |
 | `outsourced: no fabric` | bought in finished (outsource sheet): consumes no in-house fabric | `(none)` |
-| `old list: code, no size` | custom size, no rule | real, no metres |
+| `SKU master: code, size rule` | code from the universal SKU master, metres by the sheet's size rule | real |
+| `old list: code, no size` / `SKU master: code, no size` | custom size, no rule | real, no metres |
 | `not in sheet` | nothing known | `(none)` |
 
 - `FB.INFERRED` lists the estimate sources, `FB.WITH_METRES` the ones carrying metres; use these constants, never the
@@ -95,7 +101,22 @@ gets a `fabric_source`, and figures from different sources are never mixed silen
   same SKU ignoring case/spaces/punctuation (`_sku_key`: sheet '4 FT' = '4FT', Amazon '%-NEW#' decorations), then the Master
   sheet base SKU and its aliases. A loose key counts only when every sheet row with it has the same facts, and is refused when
   the listing's pack size contradicts the row's pieces (left on the size rule, flagged for the business). DK- SKUs are NOT
-  matched to their non-DK names: the business has not confirmed they are the same products.
+  matched to their non-DK names: the SKU master gives them their own (Duck Printed) fabric codes, e.g. FAB-0101 vs FAB-0075.
+- SKU master route (`_master_route`, 2026-12-09), after the sheet routes: a product the sheet does not list takes the universal
+  SKU master's fabric code (via `skumaster.product_universal`: main SKU, then aliases, each as a universal SKU or through
+  sku_master.parquet). Pieces = the listing's pack (a '1 Piece' listing merged into a 'Pack of 2' universal SKU still ships one
+  piece; the SKU mapping page lists such differences), the master's Pack only where the listing gives none. An old-list code the
+  master contradicts is replaced by the master's. Bought in finished (outsource sheet, or master Sourcing = Outsourcing) -> no
+  fabric even when the master names a code (its Proqura code then names the bought-in item). Sheet rows are never overridden: on
+  2026-12-09 the master agreed with all 4,093 sheet SKUs it also codes. Constants: `FB.CODE_ESTIMATED`, `FB.NO_SIZE`.
+- Sourcing (`sourcing.py::product_sourcing`), user's decision 2026-12-10: the SKU master's Sourcing column (`master_sourcing`,
+  basis 'SKU master (Sourcing column)') decides for every product the master knows; fabric sheet / old list -> In-house and
+  outsource sheet -> Outsourced only for products it lacks; then the SKU-prefix range rule. `sheet_sourcing` keeps the sheets'
+  view; disagreements are listed on the Outsourced page (Mapping tab). Fabric: a product on the fabric sheet keeps its metres
+  even when the master says Outsourcing (5 products, 35 units on 2026-12-10).
+- Outsourced stock (`stock_cover`): if the sales data runs past the outsource sheet's snapshot, Amazon units sold after it are taken
+  off (`sold_since_snapshot`; `available_sheet` keeps the sheet figure, `available` = estimate at the last sales date) and cover /
+  run-out dates are measured from the last sales date. Other marketplaces are not taken off (not confirmed the sheet serves them).
 - `missing_skus()` (the 'SKUs without fabric data' list) counts every marketplace's units: a line sold under a seller SKU that
   is not one of the listing's names counts under its main SKU. Names are built whole (website items may contain ', ').
 
@@ -121,9 +142,18 @@ Monthly drop folders (e.g. `Nov 2026/`) hold raw exports with buyer details: git
   dropped; the website order report drops "Discount for product" lines; prices are per unit; Ajio Order Qty - Cancelled Qty.
 - Fabric requirement with several marketplaces: `FB.requirement(d, pf)` forecasts each marketplace on its own history (d carries
   `marketplace`) and adds the metres; under 16 complete weeks -> `attrs["not_forecast"]`. Amazon-only output is unchanged.
-- SKU route: seller SKU -> base SKU via the Master SKU sheet (tabs Base, Ready Inventory old->new, Amazon, Flipkart, Myntra,
-  Shopify) -> the Amazon ASIN whose SKUs include the seller SKU, base SKU or any alias of the base (`resolve`). The line then
-  has exactly that listing's fabric facts. Products never sold on Amazon get key `MP:<base SKU>` and a product row from
+- Universal SKU master (`demand/skumaster.py`, "SKU Master*.xlsx" / "SKU_Master*.xlsx", tabs Active SKUs + Non-Active SKUs; the
+  business's reference, kept in data/raw/SKU Master.xlsx; a newer copy dropped in `Skumapping/` or the root is copied there on
+  ingest by `sync_copy`). One row per listing; facts are per universal SKU. Marketplace ID columns: Amazon / Flipkart / Website /
+  Nykaa SKU, Myntra style ID, Blinkit ID, Ajio JioCode. The Bundle Combos tab is read too (bundle SKU = universal SKU, no single
+  fabric code: components and their codes kept as text). An ID listed under two universal SKUs is not used for routing
+  (manifest `universal.ambiguous_ids`). `combine()` = the universal names first, then names only the older Master SKU Sheet
+  knows (channel 'old master sheet', moved onto the universal SKU its group maps to). Myntra lines are matched by seller SKU (the
+  stored lines carry no style id).
+- SKU route: seller SKU -> base (= universal) SKU via sku_master.parquet -> the Amazon ASIN whose SKUs include the seller SKU, the
+  base or any alias of the base (`resolve`); among several, the listing whose pack matches the universal SKU's Pack. A line that
+  finds no listing that way tries the older sheet's own group (`load_old_master`), so no link the older sheet made is lost. The
+  line then has exactly that listing's fabric facts. Products never sold on Amazon get key `MP:<base SKU>` and a product row from
   `extra_products` and go through the same fabric rules.
 - Blinkit identifies products by its own Item Id + UPC. The "Order data" export carries a `Skus` column and goes the SKU
   route (current file: `October BLinkit Order data 2.xlsx`). Sales Summary lines (no SKU) take the SKU the Order data gives the

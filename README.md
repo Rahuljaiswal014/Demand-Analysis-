@@ -151,9 +151,15 @@ inside one export (Myntra's August report has one) counts once. An Amazon All Or
   row and are carried to its other rows; the line *test for store credits* is not a product and is dropped; line price is per unit.
   In the order system's report, "Discount for product" lines are order-level discounts and are dropped, and `PRICE` is per unit.
   Ajio is Order Qty minus Cancelled Qty.
-- **Seller SKU → base SKU** through the Master sheet (its Amazon / Flipkart / Myntra / Shopify tabs, the Base tab and the
-  old → new base SKU list on Ready Inventory). A seller SKU the sheet does not know is used as it is (`not in master`; the Data page
-  lists them). Where the sheet gives one alias two bases the first tab's wins, and the Data page says how many.
+- **Seller SKU → Universal SKU** through the **SKU Master** (`data/raw/SKU Master.xlsx`, tabs *Active SKUs* and *Non-Active
+  SKUs*: every product's Universal SKU, category, pack, sourcing, fabric code and its Amazon / Flipkart / website / Nykaa SKU,
+  Myntra style ID, Blinkit ID and Ajio JioCode). Names only the older Master SKU Sheet carries keep its route. A seller SKU
+  neither knows is used as it is (`not in master`; the Data page lists them). The **SKU mapping** page shows the whole map, looks up
+  any SKU or ID, and lists what to fix in the master. To update it, save the new workbook in the `Skumapping` folder (or upload a
+  file named `SKU Master….xlsx` on the Data page) and run `python -m demand.ingest`.
+- **Fabric code from the SKU Master**: a product the fabric consumption sheet does not list takes its fabric code from the SKU
+  Master, with metres by the sheet's size rule (`SKU master: code, size rule`); custom sizes keep the code without metres.
+  Products the master marks *Outsourcing* are bought in finished and consume no in-house fabric.
 - **Base SKU → product**: the line is tied to the Amazon listing that sells the same product (its seller SKU, base SKU or any alias
   of the base being an Amazon SKU in the order history), so it gets exactly the fabric facts that listing already has - one product,
   the same metres whichever marketplace sold it. Products never sold on Amazon get a key of their own (`MP:<base SKU>`), a product
@@ -191,12 +197,14 @@ long-range ML view rests on the Amazon history. The analyst can query `marketpla
 appended to `data/store/outsource_history.parquet`, dated by the file's modified time, so stock movement builds up over time.
 - **Mapping**: sheet SKU -> Amazon listing by exact SKU, then ignoring punctuation and case (`HMCF-60x90-BLK_MRN` = `HMCF-60X90-BLK&MRN`).
   Of 420 SKUs: 281 exact, 27 by punctuation, 112 never sold in the data.
-- **Sourcing of every product**: In-house (on the fabric sheet), Outsourced (on the outsource sheet), otherwise inherited from
-  its SKU range when all classified products of that range agree (flagged "by range"), else Unclassified. It is a sidebar filter,
+- **Sourcing of every product**: the SKU Master's Sourcing column (Manufacturing = In-house, Outsourcing = Outsourced) for every
+  product it knows; for the rest, In-house (on the fabric sheet) or Outsourced (on the outsource sheet); otherwise inherited from its SKU range when all classified products of that range agree (flagged "by range"), else Unclassified. It is a sidebar filter,
   so every page can be viewed for in-house or outsourced products only. Outsourced = 7.4% of units (mattress protectors, rugs,
   throws, comforters, sofa covers almost entirely; cushion covers 44%).
 - **Fabric correction**: outsourced products consume no in-house fabric and are no longer given metres by the size rule.
-- **Stock against demand**: per SKU the product-level forecast from the snapshot date on gives weeks of cover, run-out date, a
+- **Stock against demand**: when the sales data runs past the sheet's snapshot date, the Amazon units each SKU sold after the
+  snapshot are taken off its stock ("Sold since snapshot" -> "Available (est. now)"); the page says so and asks for an updated sheet.
+  Per SKU the product-level forecast from then on gives weeks of cover, run-out date, a
   status (Out of stock / Critical / Reorder now / Healthy / Overstock / Idle stock / Inactive) and a reorder quantity. Where a
   product stopped selling before the data ends while still selling well (stock-out suspected), its last selling rate replaces
   the collapsed forecast (column `demand_basis`).
@@ -232,7 +240,7 @@ either upload it on the dashboard's **Data** page or drop it into `data/raw/` an
 Files already ingested are skipped. Re-downloading an old month is safe and useful: rows are keyed on
 order id + order item id + SKU and the most recently updated version wins, so late cancellations are picked up.
 
-For the other marketplaces, upload the month's Flipkart / Myntra / website / Ajio / Blinkit exports (and a new Master SKU sheet
+For the other marketplaces, upload the month's Flipkart / Myntra / website / Ajio / Blinkit exports (and a new SKU Master
 when it changed) on the Data page, which files a copy without buyer details under `data/raw/marketplaces/`, or run
 `python -c "from demand import marketplace as MP; from pathlib import Path; MP.sanitise(Path('<file>'), Path('data/raw/marketplaces'))"`
 for each file and then `python -m demand.ingest`. A month re-exported in the same format replaces the earlier copy of the same

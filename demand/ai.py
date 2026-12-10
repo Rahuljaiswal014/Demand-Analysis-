@@ -89,11 +89,19 @@ product_fabric — one row per ASIN with its fabric: fabric_code (e.g. 'FAB-0030
   fabric_family (Solid/Dimout/Printed/Blackout/Stripe/Digital Blackout), fabric_product, product_type, colour, size,
   metres_per_piece, pieces, metres_per_unit (metres of fabric one sold unit consumes), fabric_source ('sheet: ASIN' /
   'sheet: SKU' / 'old list: code, size rule' (fabric code from the old fabric SKU list, metres by the sheet's size rule) /
+  'SKU master: code, size rule' (fabric code from the universal SKU master, metres by the sheet's size rule) /
   'inferred: size rule' / 'item: size rule' (a Blinkit item: size and pieces from the item table, metres by the size rule, code unknown) /
   'outsourced: no fabric' (bought in finished, consumes no in-house fabric) /
-  'old list: code, no size' (code known, custom size, no metres) / 'not in sheet').
+  'old list: code, no size' / 'SKU master: code, no size' (code known, custom size, no metres) / 'not in sheet').
+  universal_sku = the product's Universal SKU on the SKU master (see sku_universal).
   Fabric consumed = SUM(sales.quantity * metres_per_unit), joined on asin.
-  'sheet:' and 'old list:' rows carry a real fabric code; always say when a figure includes size-rule (estimated) metres.
+  'sheet:', 'old list:' and 'SKU master:' rows carry a real fabric code; always say when a figure includes size-rule (estimated) metres.
+
+sku_universal — HomeMonde's universal SKU master, one row per universal SKU: universal_sku, category, pack, pieces, sourcing
+  (Manufacturing / Outsourcing), fabric_code (NA where the sheet gives none), fabric_code_sheet (the cell as written), fabric_type,
+  fabric_colour, code_source, status (Active / Non-Active), continue (Continue / Discontinue), status_check, review_note, tally_item,
+  hsn, and the product's IDs per marketplace (Amazon, Flipkart, 'Myntra style ID', 'Blinkit ID', 'Ajio JioCode', Nykaa, Website).
+sku_master — every SKU name / marketplace ID (alias) -> its universal SKU (base_sku), channel = where the name comes from.
 
 fabric_sheet — HomeMonde's manufacturing sheet as loaded (one row per SKU: sku, asin, fabric_code, fabric_type, fabric_family,
   fabric_product, product_type, colour, size, metres_per_piece, pieces, metres_per_unit, row_source 'sheet' / 'old list';
@@ -122,22 +130,24 @@ fabric_requirement — next 12 weeks in metres per fabric_code across every mark
 
 product_sourcing — one row per ASIN: asin, main_sku, category, prefix (SKU range), sourcing ('In-house' = HomeMonde manufactures
   it, 'Outsourced' = bought in as finished goods from outside makers, 'Both sheets (check)', 'Unclassified'),
-  sourcing_basis ('fabric sheet' / 'outsource sheet' are stated by the business; 'by range (SKU prefix ...)' is inferred because
+  sourcing_basis ('SKU master (Sourcing column)' decides for every product the master knows; 'fabric sheet' / 'outsource sheet' for the rest, also stated by the business; 'by range (SKU prefix ...)' is inferred because
   every classified product of that SKU range has the same sourcing). Join to sales on asin for in-house vs outsourced demand.
 
 outsource_stock — one row per SKU of HomeMonde's outsource stock sheet (a stock snapshot, date in column snapshot): sku (as
   in the sheet), asin, main_sku, title, category, match (how the SKU was tied to a listing: 'exact SKU' / 'same SKU, different
   punctuation' / 'no sales in the data'), ready (finished stock in hand), virtual (quantity the business keeps available to
-  sell; can exceed ready), available (the larger of the two, the figure cover is measured on), units_year, units_8w,
+  sell; can exceed ready), available_sheet (the larger of the two), sold_since_snapshot (Amazon units sold after the sheet's snapshot date),
+  available (available_sheet minus sold_since_snapshot, floored at 0: the estimated stock at the end of the sales data, the figure cover is measured on), units_year, units_8w,
   units_4w, last_sale, weekly_rate (forecast units per week), fc_12w_baseline, fc_12w_festive (forecast for the 12 weeks
-  after the snapshot), demand_basis ('forecast', or 'last selling rate (sales stopped: stock-out suspected)' when the product stopped selling before
+  after the later of the snapshot and the last sales date), demand_basis ('forecast', or 'last selling rate (sales stopped: stock-out suspected)' when the product stopped selling before
   the data ends and its forecast had collapsed), cover_weeks (weeks until available stock runs out along the festive forecast;
   NULL = no demand),
   cover_weeks_ready_only, status ('Out of stock','Critical' <2 weeks,'Reorder now' under lead time + 2 weeks,'Healthy',
   'Overstock' >26 weeks,'Idle stock' = stock but no sales in 8 weeks,'Inactive'), stockout_date, reorder_baseline,
   reorder_festive (units to order so that lead time + review period is covered), stage (lifecycle).
   The lead time (4 weeks) and review period (8 weeks) are placeholders the business has not confirmed.
-  Caveats to state: the snapshot is later than the last sales date, so cover rests on the forecast; the sheet does not show
+  Caveats to state: when the snapshot is older than the last sales date, available is an estimate (restocking since then unknown,
+  other marketplaces' sales not taken off); cover rests on the forecast; the sheet does not show
   stock already sitting in Amazon fulfilment centres; the meaning of 'virtual' is as understood above, not confirmed.
 
 Things to keep in mind when interpreting:
@@ -265,6 +275,12 @@ def _claude_code(prompt: str, allow_sql: bool = False, timeout: int = 600, on_qu
     return answer.strip(), queries
 
 
+def _universal() -> pd.DataFrame:
+    from .skumaster import load_universal
+    u = load_universal()
+    return u if len(u) else pd.DataFrame({"universal_sku": pd.Series(dtype="string")})
+
+
 def build_database(path: str = ":memory:") -> duckdb.DuckDBPyConnection:
     orders, products, weather = A.load_orders(), A.load_products(), A.load_weather()
     sales = A.demand(orders)
@@ -310,7 +326,7 @@ def build_database(path: str = ":memory:") -> duckdb.DuckDBPyConnection:
                         "weather": weather, "climate_sensitivity": climate, "forecast": forecast, "prediction": prediction,
                         "product_fabric": product_fabric, "fabric_sheet": fabric_sheet, "fabric_requirement": fabric_requirement,
                         "product_sourcing": product_sourcing, "outsource_stock": outsource_stock,
-                        "marketplace_sales": marketplace_sales, "sku_master": MP.load_master()}.items():
+                        "marketplace_sales": marketplace_sales, "sku_master": MP.load_master(), "sku_universal": _universal()}.items():
         con.register("_frame", frame)
         con.execute(f"CREATE TABLE {name} AS SELECT * FROM _frame")
         con.unregister("_frame")

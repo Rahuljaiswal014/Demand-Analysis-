@@ -31,9 +31,15 @@ BOUGHT_IN = "outsourced: no fabric"
 OLD_RULE, OLD_NOSIZE = "old list: code, size rule", "old list: code, no size"
 NOT_GIVEN = "(not given: old list)"                   # fabric type / family the old list's product name does not state
 ITEM_RULE = "item: size rule"                         # a marketplace item known by item id only (Blinkit): size and pieces from the item table, metres by the size rule
+MASTER_RULE, MASTER_NOSIZE = "SKU master: code, size rule", "SKU master: code, no size"     # code from the universal SKU master (skumaster.py)
+NOT_GIVEN_MASTER = "(not given: SKU master)"
 INFERRED = ["inferred: size rule", ITEM_RULE]          # metres estimated by the size rule; the fabric code is unknown
-SOURCE_ORDER = ["sheet: ASIN", "sheet: SKU", OLD_RULE, "inferred: size rule", ITEM_RULE, BOUGHT_IN, OLD_NOSIZE, "not in sheet"]
-WITH_METRES = ["sheet: ASIN", "sheet: SKU", OLD_RULE, "inferred: size rule", ITEM_RULE]           # sources that carry metres
+SOURCE_ORDER = ["sheet: ASIN", "sheet: SKU", OLD_RULE, MASTER_RULE, "inferred: size rule", ITEM_RULE, BOUGHT_IN, OLD_NOSIZE, MASTER_NOSIZE, "not in sheet"]
+WITH_METRES = ["sheet: ASIN", "sheet: SKU", OLD_RULE, MASTER_RULE, "inferred: size rule", ITEM_RULE]           # sources that carry metres
+CODE_ESTIMATED = [OLD_RULE, MASTER_RULE]               # fabric code known, metres by the sheet's size rule
+NO_SIZE = [OLD_NOSIZE, MASTER_NOSIZE]                  # fabric code known, no metres
+# the universal SKU master's category -> ours, for a product whose own category the size rules do not cover
+MASTER_CATEGORY = {"Curtains": "Curtain", "Cushion Covers": "Cushion Cover", "Pillow Cover": "Pillow Cover", "Bolster Cover": "Bolster Cover", "Bedsheet": "Bedsheet"}
 UNKNOWN = "(unknown: new ranges, by size rule)"
 COLS = {"SKU": "sku", "Fabric Type": "fabric_type", "Family": "fabric_family", "Product": "fabric_product", "Product Type": "product_type",
         "Colour": "colour", "Nested Category": "nested_category", "Fabric Code": "fabric_code", "Asins": "asin", "Size": "size",
@@ -266,17 +272,19 @@ def _loose_match(products: pd.DataFrame, fab: pd.DataFrame) -> dict:
     uniform = keyed.groupby("_k")[FACTS].apply(lambda g: len(g.astype(str).drop_duplicates()) == 1)
     by_key = keyed[keyed["_k"].isin(uniform[uniform].index)].drop_duplicates("_k").set_index("_k")[FACTS + ["row_source"]]
     try:
-        from .marketplace import load_master
-        master = load_master()
+        from .marketplace import load_master, load_old_master
+        tables = [load_master(), load_old_master()]       # the universal master's routes, then the older Master SKU Sheet's own groups
     except Exception:                                    # no Master sheet loaded: the spelling pass alone
-        master = pd.DataFrame(columns=["alias", "base_sku"])
-    alias_base = {_sku_key(a): b for a, b in zip(master["alias"], master["base_sku"]) if pd.notna(a) and pd.notna(b)}
-    base_aliases = master.groupby("base_sku")["alias"].apply(list).to_dict() if len(master) else {}
+        tables = []
+    routes = [({_sku_key(a): b for a, b in zip(m["alias"], m["base_sku"]) if pd.notna(a) and pd.notna(b)},
+               m.groupby("base_sku")["alias"].apply(list).to_dict()) for m in tables if len(m)]
     found = {}
     for i, row in products.iterrows():
         keys = [_sku_key(n) for n in [row["main_sku"]] + str(row["skus"]).split(", ") if str(n) not in ("", "nan", "None")]
         hit = next((k for k in keys if k in by_key.index), None)
-        if hit is None:
+        for alias_base, base_aliases in routes:
+            if hit is not None:
+                break
             for k in keys:
                 b = alias_base.get(k)
                 if b is not None:
@@ -292,6 +300,69 @@ def _loose_match(products: pd.DataFrame, fab: pd.DataFrame) -> dict:
             continue
         found[i] = sheet_row
     return found
+
+
+def _master_route(out: pd.DataFrame, products: pd.DataFrame, fab: pd.DataFrame, rules: dict, outsourced: set) -> tuple[pd.DataFrame, set]:
+    """The universal SKU master's fabric codes (skumaster.py), for products the fabric sheet does not list.
+    - no sheet row: the master's code, metres by the sheet's size rule (`SKU master: code, size rule`), or none where no rule
+      gives the size (`SKU master: code, no size`); pieces from the listing, else the master's Pack.
+    - an old-list code the master contradicts: the master's code (the business's current reference) replaces it.
+    - bought in finished (the outsource sheet, or Sourcing = Outsourcing on the master): no in-house fabric, even where the master
+      gives a code (its Proqura code then names the bought-in item); returned in the set of outsourced keys, so it is never given
+      metres by inference either.
+    Sheet rows are never overridden (the master agrees with every one of them). Adds `universal_sku`."""
+    from . import skumaster as SM
+    from .marketplace import load_master
+    universal = SM.load_universal()
+    out["universal_sku"] = pd.Series(pd.NA, index=out.index, dtype="object")
+    if universal.empty:
+        return out, set()
+    pu = SM.product_universal(products[["asin", "main_sku", "skus"]].reset_index(drop=True), load_master(), universal)
+    out["universal_sku"] = pu["universal_sku"].to_numpy()
+    u = universal.set_index("universal_sku")
+    code = out["universal_sku"].map(u["fabric_code"])
+    # how the sheet describes each code it carries (type, family, colour): a master-coded product shows the same words
+    sheet = fab[fab["row_source"] == "sheet"] if "row_source" in fab.columns else fab
+    desc = sheet.dropna(subset=["fabric_code"]).groupby("fabric_code")[["fabric_type", "fabric_family", "colour"]].agg(
+        lambda s: s.mode().iloc[0] if s.notna().any() else None)
+    bought = out["asin"].isin(outsourced) | out["universal_sku"].map(u["sourcing"]).eq("Outsourcing").fillna(False)
+    old_differs = (out["fabric_source"] == OLD_NOSIZE) & code.notna() & (code != out["fabric_code"])
+    take = ((out["fabric_source"].isna() & code.notna()) | old_differs) & ~bought
+    for i in out.index[take]:
+        c, row = code.at[i], u.loc[out.at[i, "universal_sku"]]
+        if c in desc.index:
+            ftype, fam, colour = desc.at[c, "fabric_type"], desc.at[c, "fabric_family"], desc.at[c, "colour"]
+        else:
+            ftype, fam, colour = _split_name(row["fabric_colour"]) if pd.notna(row["fabric_colour"]) else (None, None, None)
+        out.loc[i, FACTS] = np.nan
+        out.at[i, "fabric_code"], out.at[i, "fabric_type"] = c, ftype if ftype else NOT_GIVEN_MASTER
+        out.at[i, "fabric_family"], out.at[i, "colour"] = fam if fam else NOT_GIVEN_MASTER, colour
+        out.at[i, "fabric_source"] = MASTER_NOSIZE
+        cat = out.at[i, "category"]
+        cat = cat if cat in INFER_PRODUCT or cat == "Bedsheet" else MASTER_CATEGORY.get(row["category"], cat)
+        sku, title = str(out.at[i, "main_sku"]), out.at[i, "title"]
+        # pieces as the listing sells them (a '1 Piece' listing the master merged into a 'Pack of 2' universal SKU still ships one
+        # piece); the master's Pack only where the listing states none. Differences are listed on the SKU mapping page.
+        pack = out.at[i, "pack_size"] if pd.notna(out.at[i, "pack_size"]) else row["pieces"]
+        if cat == "Curtain":
+            length = out.at[i, "curtain_length_ft"]
+            if pd.isna(length):                                 # the universal SKU names the length: '...-7FT-S2'
+                m = re.search(r"(\d{1,2})FT", str(out.at[i, "universal_sku"]))
+                length = float(m.group(1)) if m else np.nan
+            cands = [("Curtains", f"{int(length)} Feet")] if pd.notna(length) else []
+        elif cat == "Bedsheet":                                  # one piece each, as on the sheet's own bedsheet rows (OLD_RULE does the same)
+            cands, pack = [("Bedsheet", _sku_size(sku) or _sku_size(out.at[i, "universal_sku"]) or _norm_size(_title_size(title)))], 1.0
+        elif cat in INFER_PRODUCT:
+            size = _title_size(title) or _sku_size(out.at[i, "universal_sku"])
+            cands = [(prod, size) for prod in INFER_PRODUCT[cat]]
+        else:
+            cands = []
+        hit = next((k for k in cands if k[1] is not None and k in rules), None)
+        if hit is not None and pd.notna(pack):
+            out.at[i, "metres_per_piece"], out.at[i, "pieces"] = rules[hit], float(pack)
+            out.at[i, "metres_per_unit"] = rules[hit] * float(pack)
+            out.at[i, "fabric_product"], out.at[i, "size"], out.at[i, "fabric_source"] = hit[0], hit[1], MASTER_RULE
+    return out, set(out.loc[out["fabric_source"].isna() & bought, "asin"])
 
 
 def product_fabric(products: pd.DataFrame, fab: pd.DataFrame, outsourced=()) -> pd.DataFrame:
@@ -329,6 +400,8 @@ def product_fabric(products: pd.DataFrame, fab: pd.DataFrame, outsourced=()) -> 
     out = pd.concat([base, facts], axis=1)
     out["fabric_source"] = source
     rules = _size_rules(fab)
+    out, master_out = _master_route(out, products, fab, rules, outsourced)
+    outsourced |= master_out
     # old-list products: the code is known, the metres come from the sheet's size rule (curtains by length and pack size,
     # bedsheets by the W x H in the SKU or title, one piece each as on the sheet's own bedsheet rows)
     for i in out.index[out["fabric_source"] == OLD_NOSIZE]:
@@ -378,13 +451,14 @@ def coverage(d: pd.DataFrame, pf: pd.DataFrame) -> pd.DataFrame:
     t["units"] = t.sum(axis=1)
     t = t.sort_values("units", ascending=False)
     t.loc["ALL"] = t.sum()
-    unknown = sum(t[c] for c in ("not in sheet", OLD_NOSIZE) if c in t.columns)                  # bought-in items count as known: they need none
+    unknown = sum(t[c] for c in ("not in sheet", OLD_NOSIZE, MASTER_NOSIZE) if c in t.columns)                  # bought-in items count as known: they need none
     t["known_%"] = ((t["units"] - unknown) / t["units"] * 100).round(1)
     return t.astype({c: int for c in t.columns if c != "known_%"})
 
 
 MISSING_LABEL = {"inferred: size rule": "Estimated (no fabric code)", ITEM_RULE: "Estimated (item size rule, no fabric code)", OLD_RULE: "Estimated metres (code from old list)",
-                 OLD_NOSIZE: "No size (code from old list)", "not in sheet": "No data"}
+                 MASTER_RULE: "Estimated metres (code from SKU master)", OLD_NOSIZE: "No size (code from old list)",
+                 MASTER_NOSIZE: "No size (code from SKU master)", "not in sheet": "No data"}
 PRIORITY = ["1 High", "2 Medium", "3 Low", "4 Not selling"]
 
 

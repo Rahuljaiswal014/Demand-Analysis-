@@ -20,7 +20,7 @@ RECON_CAPTION = ("'Units in sheet' is what a SUM of the quantity column gives in
                  "0 difference in every month.")
 FILES_CAPTION = ("One marketplace's files must not cover the same orders twice; the date ranges show it. Buyer names, phones, e-mails and "
                  "street addresses are removed from the copies the tool keeps.")
-MAPPING_CAPTION = ("Seller SKU → base SKU through the Master SKU sheet → the Amazon listing of the same product (so it shares that listing's "
+MAPPING_CAPTION = ("Seller SKU → Universal SKU through the SKU Master → the Amazon listing of the same product (so it shares that listing's "
                    "fabric facts); products never sold on Amazon are read through the fabric sheet and the size rule on their own.")
 
 
@@ -83,9 +83,13 @@ def data_status(store) -> dict:
         for k, v in mi.get("reports", {}).items():
             if "skipped" in v:
                 line += f"  \n· `{k}` skipped: {v['skipped']}"
+        if mi.get("universal"):
+            um = mi["universal"]
+            line += (f"  \n· SKU Master `{um['name']}`: {um['universal_skus']:,} universal SKUs ({um['with_fabric_code']:,} with a fabric code), "
+                     f"{um['aliases']:,} SKU names and marketplace IDs (see the *SKU mapping* page)")
         if mi.get("master"):
             mm = mi["master"]
-            line += (f"  \n· Master SKU sheet `{mm['name']}`: {mm['aliases']:,} seller SKUs over {mm['bases']:,} base SKUs"
+            line += (f"  \n· Older Master SKU sheet `{mm['name']}`: {mm['aliases']:,} seller SKUs over {mm['bases']:,} base SKUs, used only for names the SKU Master does not carry"
                      + (f"; {len(mm['conflicts'])} seller SKUs listed under two base SKUs (the first tab's kept; the join tries every alias, so no line is lost)"
                         if mm.get("conflicts") else ""))
         if mi.get("items_without_sku"):
@@ -100,8 +104,8 @@ def data_status(store) -> dict:
             mapping = to_table(MP.mapping_summary(store.mp_all, fabric_map(store)).reset_index()).model_dump()
             nm = not_in_master(store)
             if len(nm):
-                nim_note = (f"**Seller SKUs not in the Master sheet** ({len(nm)} SKUs, {nm['units'].sum():,} units): add them to the Master sheet "
-                            "to tie them to their base SKU.")
+                nim_note = (f"**Seller SKUs not in the SKU Master** ({len(nm)} SKUs, {nm['units'].sum():,} units): add them to the SKU Master "
+                            "to tie them to their Universal SKU.")
                 nim = to_table(nm.head(200)).model_dump()
                 nim["total"] = len(nm)
     else:

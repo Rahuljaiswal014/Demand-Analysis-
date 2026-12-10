@@ -48,7 +48,9 @@ OUTSOURCE_MANIFEST = STORE_DIR / "outsource_manifest.json"
 MARKETPLACE_DIR = RAW_DIR / "marketplaces"                     # other marketplaces' sales exports + the Master SKU sheet
 MARKETPLACE_PARQUET = STORE_DIR / "marketplace.parquet"        # cleaned marketplace order lines (Flipkart, Myntra, website, Ajio, Blinkit)
 MARKETPLACE_MANIFEST = STORE_DIR / "marketplace_manifest.json"
-MASTER_PARQUET = STORE_DIR / "sku_master.parquet"              # Master SKU sheet: every seller SKU -> base SKU
+MASTER_PARQUET = STORE_DIR / "sku_master.parquet"              # every SKU name / marketplace ID -> universal (base) SKU
+MASTER_OLD_PARQUET = STORE_DIR / "sku_master_old.parquet"      # the older Master SKU Sheet's own routes (base SKUs as it names them)
+SKU_UNIVERSAL_PARQUET = STORE_DIR / "sku_universal.parquet"    # universal SKU master: one row per universal SKU (category, pack, fabric code, listings)
 MARKETPLACE_ITEMS_CSV = REF_DIR / "marketplace_items.csv"      # base SKU for items a report names without a SKU (Blinkit), filled by hand
 
 TIMEZONE = "Asia/Kolkata"                  # report timestamps are UTC; business runs on IST

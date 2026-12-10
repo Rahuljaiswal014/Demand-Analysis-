@@ -138,7 +138,11 @@ def outsource_plan(d, lc, products):
     }, (f"Write the purchase and stock plan for the outsourced (bought-in) range from the stock snapshot of {snap:%d %b %Y}: which SKUs to "
         f"reorder now and how many units (lead time assumed {cfg.OUTSOURCE_LEAD_WEEKS} weeks, cover target lead time + {cfg.OUTSOURCE_REVIEW_WEEKS} "
         "weeks, festive scenario as the upside case), which to stop buying and run down, and what to do with idle stock (reprice, bundle, "
-        "relist). Rank by units at risk. State the three caveats: sales data ends before the snapshot so cover rests on the forecast; stock "
+        "relist). Rank by units at risk. State the caveats: "
+        + (f"the sheet is older than the sales data ({d['date'].max():%d %b %Y}), so 'available' is the sheet's stock minus the "
+           f"{sc['sold_since_snapshot'].sum():,.0f} Amazon units sold since (restocking unknown, other marketplaces not taken off) and the "
+           "sheet should be updated; " if "sold_since_snapshot" in sc and sc["sold_since_snapshot"].sum() > 0 else "")
+        + "cover rests on the forecast; stock "
         "already at Amazon fulfilment centres is not in the sheet; 'virtual quantity' is read as the quantity kept available to sell.")
 
 

@@ -31,6 +31,7 @@ export const GROUPS: { name: string; pages: PageDef[] }[] = [
     pages: [
       { slug: "fabric", title: "Fabric consumption" },
       { slug: "outsourced-stock", title: "Outsourced stock" },
+      { slug: "sku-mapping", title: "SKU mapping" },
     ],
   },
   {
